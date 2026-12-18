@@ -181,6 +181,31 @@ class OpenAIStreamEventsTest {
         }
 
     @Test
+    fun testContentPartEventsPreserveEveryPartType() =
+        runWithBothJsonConfigurations("content part events") { json ->
+            fun ContentPart.describe() = when (this) {
+                is OutputContent.Text -> "output_text" to text
+                is OutputContent.Refusal -> "refusal" to refusal
+                is ContentPart.ReasoningText -> "reasoning_text" to text
+            }
+            val parts = listOf(
+                OutputContent.Text(annotations = emptyList(), text = "Answer", logprobs = emptyList()),
+                OutputContent.Refusal("Declined"),
+                ContentPart.ReasoningText("Thought"),
+            )
+            for (part in parts) {
+                val added: OpenAIStreamEvent = OpenAIStreamEvent.ResponseContentPartAdded("item_123", 0, 0, part, 8)
+                val done: OpenAIStreamEvent = OpenAIStreamEvent.ResponseContentPartDone("item_123", 0, 0, part, 9)
+
+                val decodedAdded = json.decodeFromString<OpenAIStreamEvent>(json.encodeToString(added))
+                val decodedDone = json.decodeFromString<OpenAIStreamEvent>(json.encodeToString(done))
+
+                (decodedAdded as OpenAIStreamEvent.ResponseContentPartAdded).part.describe() shouldBe part.describe()
+                (decodedDone as OpenAIStreamEvent.ResponseContentPartDone).part.describe() shouldBe part.describe()
+            }
+        }
+
+    @Test
     fun `test ResponseOutputTextDelta event serialization`() =
         runWithBothJsonConfigurations("ResponseOutputTextDelta serialization") { json ->
             json.decodeFromString<OpenAIStreamEvent.ResponseOutputTextDelta>(

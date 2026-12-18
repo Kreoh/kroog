@@ -7,15 +7,15 @@ import ai.koog.prompt.executor.clients.ImageInputException
 import ai.koog.prompt.executor.clients.LLMClientException
 import ai.koog.prompt.executor.clients.ReasoningReplayFormat
 import ai.koog.prompt.executor.clients.anthropic.withClaudeToolIds
-import ai.koog.prompt.executor.clients.bedrock.isBedrockFable52
-import ai.koog.prompt.executor.clients.bedrock.validateFable52Turn
 import ai.koog.prompt.executor.clients.bedrock.BedrockCacheControl
 import ai.koog.prompt.executor.clients.bedrock.BedrockGuardrailsSettings
 import ai.koog.prompt.executor.clients.bedrock.BedrockModelFamilies
 import ai.koog.prompt.executor.clients.bedrock.BedrockModels
+import ai.koog.prompt.executor.clients.bedrock.isBedrockFable52
 import ai.koog.prompt.executor.clients.bedrock.knownBedrockFamily
 import ai.koog.prompt.executor.clients.bedrock.modelfamilies.BedrockToolSerialization
 import ai.koog.prompt.executor.clients.bedrock.util.JsonDocumentConverters
+import ai.koog.prompt.executor.clients.bedrock.validateFable52Turn
 import ai.koog.prompt.llm.LLMCapability
 import ai.koog.prompt.llm.LLModel
 import ai.koog.prompt.message.AttachmentContent
@@ -111,7 +111,7 @@ internal object BedrockConverseConverters {
         toBedrockCachePointBlock(model)?.let { SystemContentBlock.CachePoint(it) }
 
     private fun CacheControl.toBedrockCachePointBlock(model: LLModel): CachePointBlock? {
-        if (BedrockModels.isGpt62(model.id)) return null
+        if (BedrockModels.isGpt62OrLater(model.id)) return null
         val cacheTtl = when (this) {
             is PromptCacheControl -> when {
                 !cacheable -> return null
@@ -169,7 +169,7 @@ internal object BedrockConverseConverters {
         val family = model.id.knownBedrockFamily() ?: fallbackModelFamily
         val supportsToolStatus = family == BedrockModelFamilies.AnthropicClaude || family == BedrockModelFamilies.AmazonNova
         val params = prompt.params.toBedrockConverseParams()
-        val requestPrompt = if (BedrockModels.isGpt62(model.id)) {
+        val requestPrompt = if (BedrockModels.isGpt62OrLater(model.id)) {
             // These models cache implicitly and ignore all caller-selected boundaries.
             prompt
         } else {
@@ -541,6 +541,7 @@ internal object BedrockConverseConverters {
             this.outputConfig = params.outputConfig
             this.performanceConfig = params.performanceConfig
             this.promptVariables = params.promptVariables
+            this.requestMetadata = params.requestMetadata
             this.toolConfig = params.toolConfig
             this.system = params.system
             this.messages = params.messages
@@ -573,6 +574,7 @@ internal object BedrockConverseConverters {
             this.outputConfig = params.outputConfig
             this.performanceConfig = params.performanceConfig
             this.promptVariables = params.promptVariables
+            this.requestMetadata = params.requestMetadata
             this.toolConfig = params.toolConfig
             this.system = params.system
             this.messages = params.messages
@@ -824,7 +826,7 @@ internal object BedrockConverseConverters {
     }
 
     private fun BedrockConverseParams.toAdditionalModelRequestFields(model: LLModel): Document? {
-        val fields = if (schema != null && BedrockModels.isGpt62(model.id)) {
+        val fields = if (schema != null && BedrockModels.isGpt62OrLater(model.id)) {
             val properties = additionalProperties.orEmpty()
             val text = properties["text"]?.jsonObject.orEmpty()
             val format = text["format"]?.jsonObject.orEmpty()
@@ -908,7 +910,7 @@ internal object BedrockConverseConverters {
                         throw IllegalArgumentException("Bedrock Converse API doesn't support audio content.")
 
                     is AttachmentSource.File -> {
-                        require(!BedrockModels.isGpt62(model.id) && model.supports(LLMCapability.Document)) {
+                        require(!BedrockModels.isGpt62OrLater(model.id) && model.supports(LLMCapability.Document)) {
                             "${model.id} doesn't support documents"
                         }
 
@@ -992,7 +994,7 @@ internal object BedrockConverseConverters {
         return when (val part = this) {
             is MessagePart.Text -> ToolResultContentBlock.Text(part.text)
             is MessagePart.Attachment -> {
-                require(!BedrockModels.isGpt62(model.id)) { "${model.id} supports only text in Converse tool results" }
+                require(!BedrockModels.isGpt62OrLater(model.id)) { "${model.id} supports only text in Converse tool results" }
                 when (val source = part.source) {
                     is AttachmentSource.Audio ->
                         throw IllegalArgumentException("Bedrock Converse API doesn't support audio content in tool results.")

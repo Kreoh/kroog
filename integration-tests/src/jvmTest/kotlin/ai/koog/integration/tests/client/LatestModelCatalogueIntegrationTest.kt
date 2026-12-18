@@ -20,20 +20,31 @@ class LatestModelCatalogueIntegrationTest {
     @Test
     fun testRecentProviderDefinitionsHaveConsumerCatalogueProfiles() {
         listOf(
-            OpenAIModels.Chat.GPT6Sol, OpenAIModels.Chat.GPT6Luna, OpenAIModels.Chat.GPT6_1Sol,
-            OpenAIModels.Chat.GPT6_2Astra, OpenAIModels.Chat.GPT6_2Sol,
+            OpenAIModels.Chat.GPT6Sol,
+            OpenAIModels.Chat.GPT6Luna,
+            OpenAIModels.Chat.GPT6_1Sol,
+            OpenAIModels.Chat.GPT6_2Astra,
+            OpenAIModels.Chat.GPT6_2Sol,
+            OpenAIModels.Chat.GPT6_3Astra,
         ).forEach {
             assertProfile(it, it.id, ProviderApi.OPENAI_RESPONSES)
         }
         listOf(AnthropicModels.Opus_5_5, AnthropicModels.Sonnet_5_5, AnthropicModels.Fable_5_2).forEach {
             assertProfile(it, it.id, ProviderApi.VERTEX_ANTHROPIC_MESSAGES)
         }
-        listOf(GoogleModels.Gemini3_8Flash, GoogleModels.Gemini4Carbon, GoogleModels.Gemini4Hydrogen).forEach {
+        listOf(
+            GoogleModels.Gemini3_8Flash,
+            GoogleModels.Gemini4Carbon,
+            GoogleModels.Gemini4Hydrogen,
+            GoogleModels.Gemini4Neon,
+        ).forEach {
             assertProfile(it, it.id, ProviderApi.VERTEX_GEMINI_GENERATE_CONTENT)
         }
         listOf(
-            DeepSeekModels.DeepSeekV4_1Flash, DeepSeekModels.DeepSeekV4Flash,
-            DeepSeekModels.DeepSeekV4FlashVisionExp, DeepSeekModels.DeepSeekV4Pro,
+            DeepSeekModels.DeepSeekV4_1Flash,
+            DeepSeekModels.DeepSeekV4Flash,
+            DeepSeekModels.DeepSeekV4FlashVisionExp,
+            DeepSeekModels.DeepSeekV4Pro,
         ).forEach { assertProfile(it, it.id, ProviderApi.OPENAI_COMPATIBLE_CHAT_COMPLETIONS) }
     }
 
@@ -44,13 +55,15 @@ class LatestModelCatalogueIntegrationTest {
         assertProfile(BedrockModels.AnthropicClaude55Sonnet, "claude-sonnet-5-5", ProviderApi.BEDROCK_CONVERSE)
         assertProfile(BedrockModels.OpenAIGpt6_2Astra, "gpt-6.2-astra", ProviderApi.BEDROCK_CONVERSE)
         assertProfile(BedrockModels.OpenAIGpt6_2Sol, "gpt-6.2-sol", ProviderApi.BEDROCK_CONVERSE)
+        assertProfile(BedrockModels.OpenAIGpt6_3Astra, "gpt-6.3-astra", ProviderApi.BEDROCK_CONVERSE)
         assertProfile(BedrockModels.OpenAIGpt6Astra, "gpt-6-astra", ProviderApi.BEDROCK_CONVERSE)
         assertProfile(BedrockModels.GoogleGemma4_31B, "gemma-4-31b", ProviderApi.OPENAI_COMPATIBLE_RESPONSES)
         assertProfile(BedrockModels.GoogleGemma4_26BA4B, "gemma-4-26b-a4b", ProviderApi.OPENAI_COMPATIBLE_RESPONSES)
         assertProfile(BedrockModels.GoogleGemma4E2B, "gemma-4-e2b", ProviderApi.OPENAI_COMPATIBLE_RESPONSES)
         assertProfile(
             BedrockModels.Embeddings.AmazonNova2MultimodalEmbeddings,
-            "nova-2-multimodal-embeddings", ProviderApi.BEDROCK_EMBEDDINGS,
+            "nova-2-multimodal-embeddings",
+            ProviderApi.BEDROCK_EMBEDDINGS,
         )
     }
 
@@ -64,11 +77,13 @@ class LatestModelCatalogueIntegrationTest {
         }
         assertEquals(
             LLMCapability.Vision.Image in definition.capabilities.orEmpty(),
-            profile.supportsImages, "Image capability for ${definition.id}",
+            profile.supportsImages,
+            "Image capability for ${definition.id}",
         )
         assertEquals(
             LLMCapability.Schema.JSON.Standard in definition.capabilities.orEmpty(),
-            profile.structuredOutput, "Structured output for ${definition.id}",
+            profile.structuredOutput,
+            "Structured output for ${definition.id}",
         )
     }
 }

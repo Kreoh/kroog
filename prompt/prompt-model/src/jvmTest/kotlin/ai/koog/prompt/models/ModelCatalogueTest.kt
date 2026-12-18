@@ -34,7 +34,7 @@ class ModelCatalogueTest {
     @Test
     fun testCatalogueContainsEveryExpectedSemanticId() {
         assertEquals(expectedIds, ModelCatalogue.entries.map { it.id }.toSet())
-        assertEquals(58, ModelCatalogue.entries.size)
+        assertEquals(60, ModelCatalogue.entries.size)
         assertTrue(ModelCatalogue.validate(ModelCatalogue.entries).isEmpty())
     }
 
@@ -409,12 +409,14 @@ class ModelCatalogueTest {
             "gpt-6.1-terra",
             "gpt-6.2-astra",
             "gpt-6.2-sol",
+            "gpt-6.3-astra",
             "claude-opus-5-5",
             "claude-sonnet-5-5",
             "gemini-3.8-flash",
             "gemini-4-argon",
             "gemini-4-carbon",
             "gemini-4-hydrogen",
+            "gemini-4-neon",
             "deepseek-flash",
             "deepseek-v4-pro",
             "gemma-4-31b",

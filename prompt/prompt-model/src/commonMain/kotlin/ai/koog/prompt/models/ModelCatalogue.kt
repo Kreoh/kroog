@@ -310,6 +310,19 @@ public object ModelCatalogue {
         // https://developers.openai.com/api/docs/models/gpt-6.2-sol
         gpt62("gpt-6.2-astra"),
         gpt62("gpt-6.2-sol"),
+        // https://developers.openai.com/api/docs/models/gpt-6.3-astra
+        // Azure, Codex and Bedrock Mantle availability is not established. The API also accepts audio on
+        // Responses, but Kroog's Responses client has no audio input path.
+        openAiReasoning(
+            id = "gpt-6.3-astra",
+            efforts = frontierReasoning - "none",
+            temperature = TemperatureSupport(1.0, 1.0, omittedProviderApis = astra63Apis),
+            input = 922_000,
+            providerApis = astra63Apis,
+        ).copy(
+            unsupportedProviderApis = (compatibleApis + ProviderApi.AZURE_RESPONSES + ProviderApi.CODEX_RESPONSES)
+                .associateWith { ModelProviderApiUnsupportedReason.MODEL_SUPPORT_NOT_ESTABLISHED },
+        ),
         realtime(
             id = "gpt-realtime",
             input = 27_904,
@@ -526,6 +539,17 @@ public object ModelCatalogue {
             mimeTypes = googleMultimodalMimeTypes + googleOfficeMimeTypes,
             unsupportedApis = mapOf(ProviderApi.GEMINI_GENERATE_CONTENT to ModelProviderApiUnsupportedReason.MODEL_SUPPORT_NOT_ESTABLISHED),
         ),
+        // https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-neon
+        // Reserve the 65,536-token foreground output from the shared 1,048,576-token context.
+        gemini(
+            id = "gemini-4-neon",
+            input = 983_040,
+            output = 65_536,
+            reasoning = categorical(mapOf("low" to 0.0, "medium" to 0.4, "high" to 0.7, "xhigh" to 1.0)),
+            omitTemperature = true,
+            mimeTypes = googleMultimodalMimeTypes + googleOfficeMimeTypes,
+            unsupportedApis = mapOf(ProviderApi.GEMINI_GENERATE_CONTENT to ModelProviderApiUnsupportedReason.MODEL_SUPPORT_NOT_ESTABLISHED),
+        ),
         gemini(
             id = "gemini-3.1-pro",
             input = 983_040,
@@ -565,6 +589,7 @@ public object ModelCatalogue {
         "gpt-6.1-terra",
         "gpt-6.2-astra",
         "gpt-6.2-sol",
+        "gpt-6.3-astra",
     )
 
     init {
@@ -875,6 +900,7 @@ private val compatibleApis: Set<ProviderApi> =
     setOf(ProviderApi.OPENAI_COMPATIBLE_RESPONSES, ProviderApi.OPENAI_COMPATIBLE_CHAT_COMPLETIONS)
 private val astraApis: Set<ProviderApi> =
     setOf(ProviderApi.OPENAI_RESPONSES, ProviderApi.BEDROCK_CONVERSE, ProviderApi.CODEX_RESPONSES) + compatibleApis
+private val astra63Apis: Set<ProviderApi> = setOf(ProviderApi.OPENAI_RESPONSES, ProviderApi.BEDROCK_CONVERSE)
 private val openAiAzure: Set<ProviderApi> =
     setOf(ProviderApi.OPENAI_RESPONSES, ProviderApi.AZURE_RESPONSES)
 private val openAiCodex: Set<ProviderApi> = setOf(ProviderApi.OPENAI_RESPONSES, ProviderApi.CODEX_RESPONSES)

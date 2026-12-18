@@ -41,6 +41,7 @@ class OpenAIModelsTest {
             OpenAIModels.Chat.GPT6_1Terra,
             OpenAIModels.Chat.GPT6_2Astra,
             OpenAIModels.Chat.GPT6_2Sol,
+            OpenAIModels.Chat.GPT6_3Astra,
         ).forEach { it.capabilities.orEmpty() shouldContain LLMCapability.OpenAIExplicitPromptCaching }
         OpenAIModels.Chat.GPT5_5.capabilities.orEmpty() shouldNotContain LLMCapability.OpenAIExplicitPromptCaching
     }
@@ -57,8 +58,12 @@ class OpenAIModelsTest {
     }
 
     @Test
-    fun testGpt62MetadataAndRegistration() {
-        mapOf("gpt-6.2-astra" to OpenAIModels.Chat.GPT6_2Astra, "gpt-6.2-sol" to OpenAIModels.Chat.GPT6_2Sol)
+    fun testGpt62And63MetadataAndRegistration() {
+        mapOf(
+            "gpt-6.2-astra" to OpenAIModels.Chat.GPT6_2Astra,
+            "gpt-6.2-sol" to OpenAIModels.Chat.GPT6_2Sol,
+            "gpt-6.3-astra" to OpenAIModels.Chat.GPT6_3Astra,
+        )
             .forEach { (id, model) ->
                 OpenAIModels.models.single { it.id == id } shouldBe model
                 model.contextLength shouldBe 1_050_000

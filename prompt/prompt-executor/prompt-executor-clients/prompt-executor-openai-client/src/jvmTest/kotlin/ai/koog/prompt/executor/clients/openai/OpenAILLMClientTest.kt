@@ -40,6 +40,8 @@ class OpenAILLMClientTest {
             OpenAIModels.Chat.GPT6_2Astra,
             OpenAIModels.Chat.GPT6_2Sol,
             OpenAIModels.Chat.GPT6_2Sol.copy(capabilities = OpenAIModels.Chat.GPT6_2Sol.capabilities.orEmpty() - LLMCapability.OpenAIExplicitPromptCaching),
+            OpenAIModels.Chat.GPT6_3Astra,
+            OpenAIModels.Chat.GPT6_3Astra.copy(id = "astra63-deployment"),
         ).forEach { model ->
             assertIs<OpenAIResponsesParams>(client.determineParams(LLMParams(), model))
             assertIs<OpenAIChatParams>(client.determineParams(OpenAIChatParams(), model))

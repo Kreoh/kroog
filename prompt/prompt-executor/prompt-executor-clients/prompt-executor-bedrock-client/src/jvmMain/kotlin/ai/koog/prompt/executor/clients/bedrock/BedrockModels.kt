@@ -108,11 +108,16 @@ public object BedrockModels : LLModelDefinitions {
         "openai.gpt-6-astra" -> OpenAIModels.Chat.GPT6Astra
         "openai.gpt-6.2-astra" -> OpenAIModels.Chat.GPT6_2Astra
         "openai.gpt-6.2-sol" -> OpenAIModels.Chat.GPT6_2Sol
+        "openai.gpt-6.3-astra" -> OpenAIModels.Chat.GPT6_3Astra
         else -> null
     }
 
-    internal fun isGpt62(id: String): Boolean = when (openAiGpt6Profile(id)) {
-        OpenAIModels.Chat.GPT6_2Astra, OpenAIModels.Chat.GPT6_2Sol -> true
+    /**
+     * GPT-6.2 and later on Bedrock: implicit caching only, strict JSON Schema on Converse,
+     * text and image user content and text-only tool results.
+     */
+    internal fun isGpt62OrLater(id: String): Boolean = when (openAiGpt6Profile(id)) {
+        OpenAIModels.Chat.GPT6_2Astra, OpenAIModels.Chat.GPT6_2Sol, OpenAIModels.Chat.GPT6_3Astra -> true
         else -> false
     }
 
@@ -138,6 +143,12 @@ public object BedrockModels : LLModelDefinitions {
 
     /** GPT-6.2 Sol on Runtime Converse or Mantle in us-east-1. */
     public val OpenAIGpt6_2Sol: LLModel = gpt6(OpenAIModels.Chat.GPT6_2Sol)
+
+    /**
+     * GPT-6.3 Astra on Runtime Converse, using the US inference profile by default.
+     * Use the `global.` inference profile where the US profile is unavailable. Mantle support is not established.
+     */
+    public val OpenAIGpt6_3Astra: LLModel = gpt6(OpenAIModels.Chat.GPT6_3Astra)
 
     private fun gpt6(model: LLModel): LLModel = BedrockModel(
         model.copy(
@@ -1019,6 +1030,7 @@ public object BedrockModels : LLModelDefinitions {
         OpenAIGpt6Astra,
         OpenAIGpt6_2Astra,
         OpenAIGpt6_2Sol,
+        OpenAIGpt6_3Astra,
         GoogleGemma4_31B,
         GoogleGemma4_26BA4B,
         GoogleGemma4E2B,

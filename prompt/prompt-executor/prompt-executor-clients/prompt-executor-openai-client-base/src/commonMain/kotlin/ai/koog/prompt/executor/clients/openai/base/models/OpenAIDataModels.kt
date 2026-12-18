@@ -14,8 +14,11 @@ import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonClassDiscriminator
 import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonTransformingSerializer
 import kotlinx.serialization.json.contentOrNull
 import kotlin.jvm.JvmInline
 
@@ -804,6 +807,7 @@ public class OpenAIChoice(
     public val finishReason: String,
     public val index: Int,
     public val logprobs: OpenAIChoiceLogProbs? = null,
+    @Serializable(with = OpenAIResponseMessageSerializer::class)
     public val message: OpenAIMessage,
 )
 
@@ -957,6 +961,7 @@ public class PromptTokensDetails(
  */
 @Serializable
 public class OpenAIStreamChoice(
+    @Serializable(with = OpenAIStreamDeltaSerializer::class)
     public val delta: OpenAIStreamDelta = OpenAIStreamDelta(),
     public val finishReason: String? = null,
     public val index: Int,
@@ -980,6 +985,33 @@ public class OpenAIStreamDelta(
     public val toolCalls: List<OpenAIStreamToolCall>? = null,
     public val reasoningContent: String? = null,
 )
+
+/**
+ * Copies a string `reasoning` field to `reasoning_content` when `reasoning_content` is absent or null.
+ *
+ * Some OpenAI-compatible Chat Completions providers name the reasoning text `reasoning`. A present
+ * `reasoning_content` always wins, whatever the key order, and a `reasoning` value that is not a string
+ * stays an ignored unknown key, as it was before the alias existed. Requests keep writing `reasoning_content`.
+ *
+ * The OpenAI client module has its own choice model and repeats this rule in its `OpenAIChoiceMessageSerializer`,
+ * because this helper is internal to the base module. Change both together.
+ */
+internal fun JsonElement.withReasoningContentAlias(): JsonElement {
+    if (this !is JsonObject) return this
+    val alias = this["reasoning"] as? JsonPrimitive
+    if (alias == null || !alias.isString || (this["reasoning_content"] ?: JsonNull) != JsonNull) return this
+    return JsonObject(this + ("reasoning_content" to alias))
+}
+
+internal object OpenAIStreamDeltaSerializer :
+    JsonTransformingSerializer<OpenAIStreamDelta>(OpenAIStreamDelta.serializer()) {
+    override fun transformDeserialize(element: JsonElement): JsonElement = element.withReasoningContentAlias()
+}
+
+internal object OpenAIResponseMessageSerializer :
+    JsonTransformingSerializer<OpenAIMessage>(OpenAIMessage.serializer()) {
+    override fun transformDeserialize(element: JsonElement): JsonElement = element.withReasoningContentAlias()
+}
 
 internal object ContentSerializer : KSerializer<Content> {
     @OptIn(InternalSerializationApi::class)

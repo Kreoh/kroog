@@ -18,7 +18,7 @@ on that upstream baseline.
    until the new artefacts are available and dependency resolution is verified.
    Record additional features, fixes and any compatibility changes.
 
-The current source incorporates Koog `1.3.0` and configures `1.3.0-kroog.10`. A mismatch between the incorporated upstream version and the configured Kroog base blocks release preparation.
+The current source incorporates Koog `1.4.0` and configures `1.4.0-kroog.1`. A mismatch between the incorporated upstream version and the configured Kroog base blocks release preparation.
 
 | Change | Resulting version |
 | --- | --- |
@@ -32,7 +32,7 @@ The upstream semantic version supplies the base. Kroog's suffix is its fork
 release convention; it is a prerelease identifier under SemVer ordering.
 Do not describe a suffixed version as a plain SemVer final release.
 
-Revision 10 prepares the changes in the [release notes](CHANGELOG.md#kroog-130-kroog10). Revision 9 is published on Maven Central. Installation examples use the previously verified revision 2 consumer configuration.
+Revision 1 on the Koog 1.4.0 base prepares the changes in the [release notes](CHANGELOG.md#kroog-140-kroog1). The preceding release, `1.3.0-kroog.10`, is published on Maven Central. Installation examples use the previously verified `1.3.0-kroog.2` consumer configuration.
 
 Tag the validated preparation commit before selecting **Squash and merge**. After the PR lands on `master`, dispatch the release workflow from `master` with the same annotated tag. See the [release procedure](PUBLISHING.md#release-preparation).
 
@@ -40,10 +40,10 @@ Tag the validated preparation commit before selecting **Squash and merge**. Afte
 
 | Publication | Current source version |
 | --- | --- |
-| Stable modules and annotated release tag | `1.3.0-kroog.10` |
-| Beta modules | `1.3.0-beta-kroog.10` |
-| Stable module snapshots | `1.3.0-kroog.10-SNAPSHOT` |
-| Beta module snapshots | `1.3.0-beta-kroog.10-SNAPSHOT` |
+| Stable modules and annotated release tag | `1.4.0-kroog.1` |
+| Beta modules | `1.4.0-beta-kroog.1` |
+| Stable module snapshots | `1.4.0-kroog.1-SNAPSHOT` |
+| Beta module snapshots | `1.4.0-beta-kroog.1-SNAPSHOT` |
 
 Beta versions are derived automatically. All modules share the same upstream
 base and Kroog revision. The stable umbrella is `koog-agents-jvm`; the beta

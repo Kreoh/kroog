@@ -441,6 +441,12 @@ client's OpenAI-compatible dialect and omits explicit cache hints. Mantle requir
 [Astra endpoints](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-2-astra.html)
 and [Sol endpoints](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-2-sol.html).
 
+GPT-6.3 Astra uses `BedrockModels.OpenAIGpt6_3Astra` and follows the GPT-6.2 rules above: Converse defaults to
+`us.openai.gpt-6.3-astra`, omits explicit cache points, accepts text and images in user messages and text in tool
+results, and accepts strict JSON Schema. Regions outside the US, such as `eu-west-1`, must use
+`global.openai.gpt-6.3-astra`. Mantle support is not established, so `BedrockMantleLLMClient` rejects the model before sending a request.
+[Endpoints](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-3-astra.html)
+
 Gemma 4 31B, 26B-A4B and E2B require `BedrockMantleLLMClient`. This client supports
 Chat Completions and Responses at AWS's explicit `openai/v1` paths, with a Bedrock API key.
 It also supports GPT-6 Astra in `US_WEST_2`, translating its Runtime inference profile into

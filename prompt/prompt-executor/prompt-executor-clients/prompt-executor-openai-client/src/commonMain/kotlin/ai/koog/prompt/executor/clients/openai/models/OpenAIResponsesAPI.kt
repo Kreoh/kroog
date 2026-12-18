@@ -867,9 +867,29 @@ internal sealed interface InputContent {
     ) : InputContent
 }
 
+/**
+ * A content part announced by the `response.content_part` stream events.
+ * Reasoning items stream [ReasoningText], while message items only contain [OutputContent].
+ */
 @Serializable
 @JsonClassDiscriminator("type")
-internal sealed interface OutputContent {
+internal sealed interface ContentPart {
+
+    /**
+     * A reasoning text from the model.
+     * @property text The reasoning text from the model.
+     */
+    @Serializable
+    @SerialName("reasoning_text")
+    class ReasoningText(val text: String) : ContentPart
+}
+
+/**
+ * The content of an output message.
+ */
+@Serializable
+@JsonClassDiscriminator("type")
+internal sealed interface OutputContent : ContentPart {
 
     /**
      * A text output from the model.
@@ -1741,7 +1761,7 @@ internal sealed interface OpenAIStreamEvent {
         val itemId: String,
         val outputIndex: Int,
         val contentIndex: Int,
-        val part: OutputContent,
+        val part: ContentPart,
         val sequenceNumber: Int,
     ) : OpenAIStreamEvent
 
@@ -1759,7 +1779,7 @@ internal sealed interface OpenAIStreamEvent {
         val itemId: String,
         val outputIndex: Int,
         val contentIndex: Int,
-        val part: OutputContent,
+        val part: ContentPart,
         val sequenceNumber: Int,
     ) : OpenAIStreamEvent
 

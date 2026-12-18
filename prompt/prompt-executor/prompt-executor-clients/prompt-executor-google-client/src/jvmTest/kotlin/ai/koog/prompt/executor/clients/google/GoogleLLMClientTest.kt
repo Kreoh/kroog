@@ -13,8 +13,10 @@ import ai.koog.prompt.executor.clients.google.models.GoogleData
 import ai.koog.prompt.executor.clients.google.models.GoogleFunctionCallingMode
 import ai.koog.prompt.executor.clients.google.models.GooglePart
 import ai.koog.prompt.executor.clients.google.models.GoogleRequest
-import ai.koog.prompt.executor.clients.google.models.GoogleThinkingLevel
+import ai.koog.prompt.executor.clients.google.models.GoogleResponse
 import ai.koog.prompt.executor.clients.google.models.GoogleThinkingConfig
+import ai.koog.prompt.executor.clients.google.models.GoogleThinkingLevel
+import ai.koog.prompt.executor.clients.google.models.GoogleUsageMetadata
 import ai.koog.prompt.message.AttachmentContent
 import ai.koog.prompt.message.AttachmentSource
 import ai.koog.prompt.message.Message
@@ -31,12 +33,15 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -53,7 +58,7 @@ class GoogleLLMClientTest {
         val image = MessagePart.Attachment(AttachmentSource.Image(AttachmentContent.Binary.Bytes(byteArrayOf(1)), "png"))
         val original = Message.User(List(3_000) { image }, RequestMetaInfo.Empty)
         val toolResult = Message.User(MessagePart.Tool.Result("call", "snapshot", listOf(image)), RequestMetaInfo.Empty)
-        for (model in listOf(GoogleModels.Gemini3_8Flash, GoogleModels.Gemini4Argon, GoogleModels.Gemini4Carbon, GoogleModels.Gemini4Hydrogen)) {
+        for (model in listOf(GoogleModels.Gemini3_8Flash, GoogleModels.Gemini4Argon, GoogleModels.Gemini4Carbon, GoogleModels.Gemini4Hydrogen, GoogleModels.Gemini4Neon)) {
             vertex.createGoogleRequest(Prompt(listOf(original), "boundary"), model, emptyList())
             val overLimit = Prompt(listOf(original, toolResult), "over-limit")
             assertFailsWith<ImageInputException> { vertex.createGoogleRequest(overLimit, model, emptyList()) }
@@ -62,16 +67,18 @@ class GoogleLLMClientTest {
     }
 
     @Test
-    fun testVertexCountsImagesAndDocumentsTogetherForCarbonAndHydrogen() {
+    fun testVertexCountsImagesAndDocumentsTogetherForCarbonHydrogenAndNeon() {
         val vertex = GoogleLLMClient(apiKey = "unused", settings = GoogleClientSettings(defaultPath = "v1/projects/p/locations/eu/publishers/google/models"))
         val bytes = AttachmentContent.Binary.Bytes(byteArrayOf(1))
         val document = MessagePart.Attachment(AttachmentSource.File(bytes, "pdf", "application/pdf"))
         val plainText = MessagePart.Attachment(AttachmentSource.File(bytes, "txt", "text/plain"))
         val image = MessagePart.Attachment(AttachmentSource.Image(bytes, "png"))
         val images = Message.User(List(3_000) { image }, RequestMetaInfo.Empty)
-        for (model in listOf(GoogleModels.Gemini4Carbon, GoogleModels.Gemini4Hydrogen)) {
+        for (model in listOf(GoogleModels.Gemini4Carbon, GoogleModels.Gemini4Hydrogen, GoogleModels.Gemini4Neon)) {
             fun request(extra: MessagePart.Attachment) = vertex.createGoogleRequest(
-                Prompt(listOf(images, Message.User(extra, RequestMetaInfo.Empty)), "shared-limit"), model, emptyList(),
+                Prompt(listOf(images, Message.User(extra, RequestMetaInfo.Empty)), "shared-limit"),
+                model,
+                emptyList(),
             )
             request(plainText)
             assertFailsWith<ImageInputException> { request(document) }
@@ -80,16 +87,21 @@ class GoogleLLMClientTest {
 
     @Test
     fun testVertexCountsPlainTextFilesAndNestedToolFilesTowardsTotal() {
-        val vertex = GoogleLLMClient(apiKey = "unused", settings = GoogleClientSettings(
-            defaultPath = "v1/projects/p/locations/eu/publishers/google/models",
-        ))
+        val vertex = GoogleLLMClient(
+            apiKey = "unused",
+            settings = GoogleClientSettings(
+                defaultPath = "v1/projects/p/locations/eu/publishers/google/models",
+            )
+        )
         val textFile = MessagePart.Attachment(
             AttachmentSource.File(AttachmentContent.Binary.Bytes(byteArrayOf(1)), "txt", "text/plain"),
         )
         val files = Message.User(List(6_500) { textFile }, RequestMetaInfo.Empty)
-        for (model in listOf(GoogleModels.Gemini4Carbon, GoogleModels.Gemini4Hydrogen)) {
+        for (model in listOf(GoogleModels.Gemini4Carbon, GoogleModels.Gemini4Hydrogen, GoogleModels.Gemini4Neon)) {
             fun request(extra: MessagePart.RequestPart) = vertex.createGoogleRequest(
-                Prompt(listOf(files, Message.User(extra, RequestMetaInfo.Empty)), "total-files"), model, emptyList(),
+                Prompt(listOf(files, Message.User(extra, RequestMetaInfo.Empty)), "total-files"),
+                model,
+                emptyList(),
             )
             request(MessagePart.Text("plain message"))
             val toolFiles = MessagePart.Tool.Result("call", "read", listOf(textFile))
@@ -120,10 +132,13 @@ class GoogleLLMClientTest {
             GoogleModels.Gemini4Argon to 32_768,
             GoogleModels.Gemini4Carbon to 32_768,
             GoogleModels.Gemini4Hydrogen to 65_536,
+            GoogleModels.Gemini4Neon to 65_536,
         )) {
             fun request(params: GoogleParams = GoogleParams(), streaming: Boolean = false) = client.createGoogleRequest(
                 Prompt(messages = emptyList(), id = "gemini4", params = params),
-                model.copy(maxOutputTokens = 1), emptyList(), streaming,
+                model.copy(maxOutputTokens = 1),
+                emptyList(),
+                streaming,
             )
             request().generationConfig!!.maxOutputTokens shouldBe unaryLimit
             request(streaming = true).generationConfig!!.maxOutputTokens shouldBe unaryLimit
@@ -149,9 +164,13 @@ class GoogleLLMClientTest {
         val client = GoogleLLMClient(apiKey = "unused")
         val configs = listOf(
             GoogleParams(thinkingConfig = GoogleThinkingConfig(thinkingLevel = GoogleThinkingLevel.XHIGH)),
-            GoogleParams(additionalProperties = mapOf("thinking_config" to buildJsonObject {
-                put("thinking_level", JsonPrimitive("XHIGH"))
-            })),
+            GoogleParams(
+                additionalProperties = mapOf(
+                    "thinking_config" to buildJsonObject {
+                        put("thinking_level", JsonPrimitive("XHIGH"))
+                    }
+                )
+            ),
         )
         for (model in listOf(GoogleModels.Gemini3_7Flash, GoogleModels.Gemini2_5Pro)) {
             configs.forEach { params ->
@@ -170,9 +189,12 @@ class GoogleLLMClientTest {
             GoogleModels.Gemini4Argon,
             GoogleModels.Gemini4Carbon,
             GoogleModels.Gemini4Hydrogen,
+            GoogleModels.Gemini4Neon,
         )) {
             fun request(params: GoogleParams) = client.createGoogleRequest(
-                Prompt(messages = emptyList(), id = "thinking", params = params), model, emptyList(),
+                Prompt(messages = emptyList(), id = "thinking", params = params),
+                model,
+                emptyList(),
             )
             listOf(GoogleThinkingLevel.LOW, GoogleThinkingLevel.MEDIUM, GoogleThinkingLevel.HIGH).forEach { level ->
                 request(GoogleParams(thinkingConfig = GoogleThinkingConfig(thinkingLevel = level)))
@@ -181,25 +203,43 @@ class GoogleLLMClientTest {
             listOf(
                 GoogleParams(thinkingConfig = GoogleThinkingConfig(thinkingLevel = GoogleThinkingLevel.MINIMAL)),
                 GoogleParams(thinkingConfig = GoogleThinkingConfig(thinkingBudget = 1024)),
-                GoogleParams(additionalProperties = mapOf("thinkingConfig" to buildJsonObject {
-                    put("thinkingLevel", JsonPrimitive("minimal"))
-                })),
-                GoogleParams(additionalProperties = mapOf("thinking_config" to buildJsonObject {
-                    put("thinking_budget", JsonPrimitive(1024))
-                })),
-                GoogleParams(additionalProperties = mapOf("thinkingConfig" to buildJsonObject {
-                    put("thinkingLevel", JsonPrimitive("extreme"))
-                })),
-                GoogleParams(additionalProperties = mapOf(
-                    "thinkingConfig" to buildJsonObject { put("thinkingLevel", JsonPrimitive("low")) },
-                    "thinking_config" to buildJsonObject { put("thinking_budget", JsonPrimitive(1)) },
-                )),
+                GoogleParams(
+                    additionalProperties = mapOf(
+                        "thinkingConfig" to buildJsonObject {
+                            put("thinkingLevel", JsonPrimitive("minimal"))
+                        }
+                    )
+                ),
+                GoogleParams(
+                    additionalProperties = mapOf(
+                        "thinking_config" to buildJsonObject {
+                            put("thinking_budget", JsonPrimitive(1024))
+                        }
+                    )
+                ),
+                GoogleParams(
+                    additionalProperties = mapOf(
+                        "thinkingConfig" to buildJsonObject {
+                            put("thinkingLevel", JsonPrimitive("extreme"))
+                        }
+                    )
+                ),
+                GoogleParams(
+                    additionalProperties = mapOf(
+                        "thinkingConfig" to buildJsonObject { put("thinkingLevel", JsonPrimitive("low")) },
+                        "thinking_config" to buildJsonObject { put("thinking_budget", JsonPrimitive(1)) },
+                    )
+                ),
             ).forEach { assertFailsWith<IllegalArgumentException> { request(it) } }
             val xhigh = GoogleParams(thinkingConfig = GoogleThinkingConfig(thinkingLevel = GoogleThinkingLevel.XHIGH))
-            val raw = GoogleParams(additionalProperties = mapOf("thinkingConfig" to buildJsonObject {
-                put("thinkingLevel", JsonPrimitive("XHIGH"))
-            }))
-            if (model == GoogleModels.Gemini4Hydrogen) {
+            val raw = GoogleParams(
+                additionalProperties = mapOf(
+                    "thinkingConfig" to buildJsonObject {
+                        put("thinkingLevel", JsonPrimitive("XHIGH"))
+                    }
+                )
+            )
+            if (model == GoogleModels.Gemini4Hydrogen || model == GoogleModels.Gemini4Neon) {
                 request(xhigh).generationConfig!!.thinkingConfig!!.thinkingLevel shouldBe GoogleThinkingLevel.XHIGH
                 request(raw).generationConfig!!.additionalProperties shouldBe raw.additionalProperties
             } else {
@@ -459,6 +499,7 @@ class GoogleLLMClientTest {
             GoogleModels.Gemini4Argon,
             GoogleModels.Gemini4Carbon,
             GoogleModels.Gemini4Hydrogen,
+            GoogleModels.Gemini4Neon,
         ).forEach { model ->
             val config = client.createGoogleRequest(
                 prompt = Prompt(messages = emptyList(), id = "id", params = params),
@@ -486,6 +527,7 @@ class GoogleLLMClientTest {
             GoogleModels.Gemini4Argon,
             GoogleModels.Gemini4Carbon,
             GoogleModels.Gemini4Hydrogen,
+            GoogleModels.Gemini4Neon,
         ).forEach { model ->
             assertFailsWith<IllegalArgumentException> {
                 client.createGoogleRequest(
@@ -522,6 +564,7 @@ class GoogleLLMClientTest {
             GoogleModels.Gemini4Argon,
             GoogleModels.Gemini4Carbon,
             GoogleModels.Gemini4Hydrogen,
+            GoogleModels.Gemini4Neon,
         ).forEach { model ->
             assertFailsWith<IllegalArgumentException> {
                 client.executeMultipleChoices(
@@ -691,18 +734,27 @@ class GoogleLLMClientTest {
             )
             val request = client.createGoogleRequest(
                 Prompt(listOf(Message.Assistant(calls, ResponseMetaInfo.Empty), Message.User(results, RequestMetaInfo.Empty)), "errors"),
-                GoogleModels.Gemini3_8Flash, emptyList(),
+                GoogleModels.Gemini3_8Flash,
+                emptyList(),
             )
             val sent = request.contents.first().parts!!.map { (it as GooglePart.FunctionCall).functionCall }
             sent.map { Triple(it.id, it.name, it.args!!.getValue("label").jsonPrimitive.content) } shouldBe
                 listOf(Triple("a", "lookup", "a"), Triple("b", "lookup", "b"), Triple("c", "lookup", "c"))
             val responses = request.contents.last().parts!!.map { (it as GooglePart.FunctionResponse).functionResponse }
             responses.map { it.id to it.name } shouldBe listOf("b" to "lookup", "a" to "lookup", "c" to "lookup")
-            responses.map { it.response.toString() } shouldBe if (failed == "a") listOf(
-                """{"result":"receipt\ndetails"}""", """{"error":"other"}""", """{"error":""}""",
-            ) else listOf(
-                """{"error":"receipt\ndetails"}""", """{"result":"other"}""", """{"error":""}""",
-            )
+            responses.map { it.response.toString() } shouldBe if (failed == "a") {
+                listOf(
+                    """{"result":"receipt\ndetails"}""",
+                    """{"error":"other"}""",
+                    """{"error":""}""",
+                )
+            } else {
+                listOf(
+                    """{"error":"receipt\ndetails"}""",
+                    """{"result":"other"}""",
+                    """{"error":""}""",
+                )
+            }
         }
     }
 
@@ -859,6 +911,83 @@ class GoogleLLMClientTest {
     }
 
     @Test
+    fun `execute maps cachedContentTokenCount and thoughtsTokenCount from usage metadata`() = runTest {
+        val model = GoogleModels.Gemini2_5Pro
+
+        val transport = object : KoogHttpClient {
+            override val clientName: String = "GoogleCachedTokensTestClient"
+
+            override suspend fun <R : Any> get(
+                path: String,
+                responseType: KClass<R>,
+                parameters: Map<String, String>,
+                headers: Map<String, String>,
+            ): R = error("GET is not expected in this test")
+
+            @Suppress("UNCHECKED_CAST")
+            override suspend fun <T : Any, R : Any> post(
+                path: String,
+                requestBody: T,
+                requestBodyType: KClass<T>,
+                responseType: KClass<R>,
+                parameters: Map<String, String>,
+                headers: Map<String, String>,
+            ): R = GoogleResponse(
+                candidates = listOf(
+                    GoogleCandidate(
+                        content = GoogleContent(role = "model", parts = listOf(GooglePart.Text(text = "answer"))),
+                        finishReason = "STOP",
+                        index = 0
+                    )
+                ),
+                usageMetadata = GoogleUsageMetadata(
+                    promptTokenCount = 31911,
+                    candidatesTokenCount = 42,
+                    totalTokenCount = 31953,
+                    cachedContentTokenCount = 28643,
+                    thoughtsTokenCount = 517,
+                )
+            ) as R
+
+            override fun <T : Any, R : Any, O : Any> sse(
+                path: String,
+                requestBody: T,
+                requestBodyType: KClass<T>,
+                dataFilter: (String?) -> Boolean,
+                decodeStreamingResponse: (String) -> R,
+                processStreamingChunk: (R) -> O?,
+                parameters: Map<String, String>,
+                headers: Map<String, String>,
+            ): Flow<O> = error("sse is not expected in this test")
+
+            override fun <T : Any> lines(
+                path: String,
+                requestBody: T,
+                requestBodyType: KClass<T>,
+                parameters: Map<String, String>,
+                headers: Map<String, String>,
+            ): Flow<String> = error("lines is not expected in this test")
+
+            override fun close(): Unit = Unit
+        }
+
+        val client = GoogleLLMClient(httpClient = transport)
+
+        val result = client.execute(
+            prompt = Prompt(messages = listOf(Message.User("Hi", RequestMetaInfo.Empty)), id = "id"),
+            model = model,
+            tools = emptyList(),
+        )
+
+        result.metaInfo.metadata?.get("cachedContentTokenCount")?.jsonPrimitive?.int shouldBe 28643
+        result.metaInfo.metadata?.get("thoughtsTokenCount")?.jsonPrimitive?.int shouldBe 517
+        // Kroog reports output inclusively: 42 candidate tokens plus 517 thought tokens.
+        result.metaInfo.outputTokensCount shouldBe 559
+        result.metaInfo.reasoningTokensCount shouldBe 517
+        result.metaInfo.cacheReadTokensCount shouldBe 28643
+    }
+
+    @Test
     fun `executeStreaming emits reasoning delta for thought text parts`() = runTest {
         val model = GoogleModels.Gemini2_5Pro
         val thoughtSignature = "thought-signature-dummy"
@@ -908,10 +1037,13 @@ class GoogleLLMClientTest {
             ),
             StreamFrame.TextDelta(finalAnswer, 1),
             StreamFrame.TextComplete(finalAnswer, 1),
-            StreamFrame.End(finishReason, ResponseMetaInfo.Empty.copy(
-                modelId = model.id,
-                metadata = JsonObject(mapOf("reasoningReplayFormat" to JsonPrimitive("GEMINI"))),
-            )),
+            StreamFrame.End(
+                finishReason,
+                ResponseMetaInfo.Empty.copy(
+                    modelId = model.id,
+                    metadata = JsonObject(mapOf("reasoningReplayFormat" to JsonPrimitive("GEMINI"))),
+                )
+            ),
         )
     }
 
@@ -1050,6 +1182,87 @@ class GoogleLLMClientTest {
         roundTripCalls[0].thoughtSignature shouldBe firstSignature
         roundTripCalls[1].functionCall.id shouldBe "call-2"
         roundTripCalls[1].thoughtSignature shouldBe secondSignature
+    }
+
+    @Test
+    fun testExecuteStreamingMapsCachedAndThoughtsTokenCountsIntoEndFrame() = runTest {
+        val model = GoogleModels.Gemini2_5Pro
+
+        val transport = object : KoogHttpClient {
+            override val clientName: String = "GoogleStreamingTokenDetailsTestClient"
+
+            override suspend fun <R : Any> get(
+                path: String,
+                responseType: KClass<R>,
+                parameters: Map<String, String>,
+                headers: Map<String, String>,
+            ): R = error("GET is not expected in this test")
+
+            override suspend fun <T : Any, R : Any> post(
+                path: String,
+                requestBody: T,
+                requestBodyType: KClass<T>,
+                responseType: KClass<R>,
+                parameters: Map<String, String>,
+                headers: Map<String, String>,
+            ): R = error("POST is not expected in this test")
+
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : Any, R : Any, O : Any> sse(
+                path: String,
+                requestBody: T,
+                requestBodyType: KClass<T>,
+                dataFilter: (String?) -> Boolean,
+                decodeStreamingResponse: (String) -> R,
+                processStreamingChunk: (R) -> O?,
+                parameters: Map<String, String>,
+                headers: Map<String, String>,
+            ): Flow<O> {
+                val response = GoogleResponse(
+                    candidates = listOf(
+                        GoogleCandidate(
+                            content = GoogleContent(role = "model", parts = listOf(GooglePart.Text(text = "answer"))),
+                            finishReason = "STOP",
+                            index = 0
+                        )
+                    ),
+                    usageMetadata = GoogleUsageMetadata(
+                        promptTokenCount = 31911,
+                        candidatesTokenCount = 42,
+                        totalTokenCount = 32470,
+                        cachedContentTokenCount = 28643,
+                        thoughtsTokenCount = 517,
+                    )
+                )
+
+                val chunk = processStreamingChunk(response as R)
+                return if (chunk != null) flowOf(chunk) else emptyFlow()
+            }
+
+            override fun <T : Any> lines(
+                path: String,
+                requestBody: T,
+                requestBodyType: KClass<T>,
+                parameters: Map<String, String>,
+                headers: Map<String, String>,
+            ): Flow<String> = error("lines is not expected in this test")
+
+            override fun close(): Unit = Unit
+        }
+
+        val client = GoogleLLMClient(httpClient = transport)
+
+        val end = client.executeStreaming(
+            prompt = Prompt(messages = listOf(Message.User("Hi", RequestMetaInfo.Empty)), id = "id"),
+            model = model,
+        ).toList().filterIsInstance<StreamFrame.End>().single()
+
+        end.metaInfo.metadata?.get("cachedContentTokenCount")?.jsonPrimitive?.int shouldBe 28643
+        end.metaInfo.metadata?.get("thoughtsTokenCount")?.jsonPrimitive?.int shouldBe 517
+        // Kroog reports output inclusively: 42 candidate tokens plus 517 thought tokens.
+        end.metaInfo.outputTokensCount shouldBe 559
+        end.metaInfo.reasoningTokensCount shouldBe 517
+        end.metaInfo.cacheReadTokensCount shouldBe 28643
     }
 
     @Test

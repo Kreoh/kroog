@@ -441,7 +441,7 @@ public enum class GoogleThinkingLevel {
     @SerialName("medium")
     MEDIUM,
 
-    /** Extra-high reasoning depth on Gemini 4 Hydrogen. */
+    /** Extra-high reasoning depth on Gemini 4 Hydrogen and Neon. */
     @SerialName("xhigh")
     XHIGH
 }

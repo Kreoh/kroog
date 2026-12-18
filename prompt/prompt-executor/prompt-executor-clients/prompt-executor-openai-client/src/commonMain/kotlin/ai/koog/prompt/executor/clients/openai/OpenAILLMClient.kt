@@ -2251,7 +2251,8 @@ private fun LLModel.isGpt6ReasoningOnly(): Boolean {
     val semanticId = if (provider == LLMProvider.Bedrock) id.removePrefix("openai.") else id
     return when (semanticId) {
         OpenAIModels.Chat.GPT6Astra.id, OpenAIModels.Chat.GPT6_1Sol.id,
-        OpenAIModels.Chat.GPT6_2Astra.id, OpenAIModels.Chat.GPT6_2Sol.id -> true
+        OpenAIModels.Chat.GPT6_2Astra.id, OpenAIModels.Chat.GPT6_2Sol.id,
+        OpenAIModels.Chat.GPT6_3Astra.id -> true
         else -> matchesGpt6Profile(OpenAIModels.Chat.GPT6Astra)
     }
 }
