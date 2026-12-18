@@ -57,6 +57,7 @@ class GoogleModelsTest {
             Triple(GoogleModels.Gemini4Argon, "gemini-4-argon", 32_768L),
             Triple(GoogleModels.Gemini4Carbon, "gemini-4-carbon", 32_768L),
             Triple(GoogleModels.Gemini4Hydrogen, "gemini-4-hydrogen", 65_536L),
+            Triple(GoogleModels.Gemini4Neon, "gemini-4-neon", 65_536L),
         )) {
             assertEquals(id, model.id)
             assertEquals(1_048_576, model.contextLength)

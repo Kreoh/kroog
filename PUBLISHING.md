@@ -5,7 +5,7 @@ remain under `ai.koog` for compatibility with JetBrains Koog.
 
 The complete catalogue contains 69 Kotlin JVM publications and 18 pure-JVM
 Maven publications, 87 in total. `gradle/kroog-jvm-publications.txt` is the
-shared source of truth for snapshot and stable release workflows. The base stable version is `1.3.0-kroog.10`. Beta modules use the derived version below. Publication requires Ubuntu 24.04, Java 21, `--no-parallel` and `--no-daemon`.
+shared source of truth for snapshot and stable release workflows. The base stable version is `1.4.0-kroog.1`. Beta modules use the derived version below. Publication requires Ubuntu 24.04, Java 21, `--no-parallel` and `--no-daemon`.
 
 ## Kroog version numbering
 
@@ -36,15 +36,15 @@ examples on confirmed published coordinates until new artefacts are available
 from Central and dependency resolution has been verified.
 See `VERSIONING.md` for the policy and beta-module version forms.
 
-| Purpose | Version or tag for `1.3.0-kroog.10` |
+| Purpose | Version or tag for `1.4.0-kroog.1` |
 | --- | --- |
-| Stable modules | `1.3.0-kroog.10` |
-| Beta modules, derived automatically | `1.3.0-beta-kroog.10` |
-| Stable module snapshots | `1.3.0-kroog.10-SNAPSHOT` |
-| Beta module snapshots | `1.3.0-beta-kroog.10-SNAPSHOT` |
-| Annotated release tag | `1.3.0-kroog.10` |
+| Stable modules | `1.4.0-kroog.1` |
+| Beta modules, derived automatically | `1.4.0-beta-kroog.1` |
+| Stable module snapshots | `1.4.0-kroog.1-SNAPSHOT` |
+| Beta module snapshots | `1.4.0-beta-kroog.1-SNAPSHOT` |
+| Annotated release tag | `1.4.0-kroog.1` |
 
-The release tag exactly matches the stable version, with no `v` prefix. Beta modules share that release tag. The preceding release tag is `1.3.0-kroog.9`. Installation examples use the previously verified revision 2 consumer configuration. See the [revision 10 release notes](CHANGELOG.md#kroog-130-kroog10).
+The release tag exactly matches the stable version, with no `v` prefix. Beta modules share that release tag. The preceding release tag is `1.3.0-kroog.10`. Installation examples use the previously verified `1.3.0-kroog.2` consumer configuration. See the [`1.4.0-kroog.1` release notes](CHANGELOG.md#kroog-140-kroog1).
 
 ## Exact target closure
 
@@ -66,7 +66,7 @@ The snapshot workflow checks every required file and checksum. The release
 bundle requires exactly 87 coordinate entries and 1,392 files: four primary
 files per coordinate, each accompanied by a signature, MD5 and SHA-1 checksum.
 
-`com.kreoh.kroog:skills-jvm` is a standalone beta publication. Its local snapshot version is `1.3.0-beta-kroog.10-SNAPSHOT`, and its release version is `1.3.0-beta-kroog.10`. Of the two umbrella modules, only `koog-agents-additions` includes it. The release workflow handles remote publication.
+`com.kreoh.kroog:skills-jvm` is a standalone beta publication. Its local snapshot version is `1.4.0-beta-kroog.1-SNAPSHOT`, and its release version is `1.4.0-beta-kroog.1`. Of the two umbrella modules, only `koog-agents-additions` includes it. The release workflow handles remote publication.
 
 `prompt-executor-managed-execution-jvm` exports
 `aws.sdk.kotlin:bedrockagentcore-jvm:1.6.72` in its JVM POM. The Bedrock

@@ -325,6 +325,22 @@ public object GoogleModels : LLModelDefinitions {
     )
 
     /**
+     * Gemini 4 Neon on Vertex AI supports 65,536 output tokens per unary or streaming request.
+     * Input and output share a 1,048,576-token context window. Supports low, medium, high (default)
+     * and xhigh thinking, with fixed sampling and implicit caching only.
+     *
+     * @see <a href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-neon">
+     */
+    @JvmField
+    public val Gemini4Neon: LLModel = LLModel(
+        provider = LLMProvider.Google,
+        id = "gemini-4-neon",
+        capabilities = fixedSamplingCapabilities,
+        contextLength = 1_048_576,
+        maxOutputTokens = 65_536,
+    )
+
+    /**
      * Models for generating text embeddings.
      */
     public object Embeddings {
@@ -364,6 +380,7 @@ public object GoogleModels : LLModelDefinitions {
         Gemini4Argon,
         Gemini4Carbon,
         Gemini4Hydrogen,
+        Gemini4Neon,
         Embeddings.GeminiEmbedding001,
     )
 

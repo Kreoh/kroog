@@ -26,7 +26,12 @@ import aws.sdk.kotlin.services.bedrockruntime.model.Tool as BedrockTool
 class BedrockCacheControlTest {
     @Test
     fun testAstraDoesNotReceiveAutomaticConverseCacheMarkers() {
-        val models = listOf(BedrockModels.OpenAIGpt6Astra, BedrockModels.OpenAIGpt6_2Astra, BedrockModels.OpenAIGpt6_2Sol)
+        val models = listOf(
+            BedrockModels.OpenAIGpt6Astra,
+            BedrockModels.OpenAIGpt6_2Astra,
+            BedrockModels.OpenAIGpt6_2Sol,
+            BedrockModels.OpenAIGpt6_3Astra,
+        )
         for (model in models.flatMap { listOf(it, it.copy(id = it.id.replaceFirst("us.", "global."))) }) {
             val request = BedrockConverseConverters.createConverseRequest(
                 Prompt.build("astra-cache") { user("Hello") },
@@ -37,7 +42,6 @@ class BedrockCacheControlTest {
             assertIs<ContentBlock.Text>(requireNotNull(request.messages).single().content.single())
         }
     }
-
 
     private val model = BedrockModels.AnthropicClaude4Sonnet
 

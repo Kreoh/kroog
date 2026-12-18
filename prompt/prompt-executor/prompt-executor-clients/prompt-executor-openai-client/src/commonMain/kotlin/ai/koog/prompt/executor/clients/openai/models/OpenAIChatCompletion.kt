@@ -21,7 +21,10 @@ import ai.koog.prompt.executor.clients.serialization.AdditionalPropertiesFlatten
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonTransformingSerializer
 import kotlin.collections.List
 
 /**
@@ -217,8 +220,25 @@ public class OpenAIChoice(
     public val finishReason: String,
     public val index: Int,
     public val logprobs: OpenAIChoiceLogProbs? = null,
+    @Serializable(with = OpenAIChoiceMessageSerializer::class)
     public val message: OpenAIMessage,
 )
+
+/**
+ * Reads a string `reasoning` field as `reasoning_content` when `reasoning_content` is absent or null, matching the
+ * base module's handling of stream deltas and its own choice messages. Some OpenAI-compatible providers use that name.
+ * A present `reasoning_content` always wins, and a non-string `reasoning` stays an ignored unknown key.
+ *
+ * This repeats the base module's internal `withReasoningContentAlias`. Change both together.
+ */
+private object OpenAIChoiceMessageSerializer : JsonTransformingSerializer<OpenAIMessage>(OpenAIMessage.serializer()) {
+    override fun transformDeserialize(element: JsonElement): JsonElement {
+        if (element !is JsonObject) return element
+        val alias = element["reasoning"] as? JsonPrimitive
+        if (alias == null || !alias.isString || (element["reasoning_content"] ?: JsonNull) != JsonNull) return element
+        return JsonObject(element + ("reasoning_content" to alias))
+    }
+}
 
 /**
  * Represents the response from the OpenAI chat completion API.

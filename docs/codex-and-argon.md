@@ -69,6 +69,14 @@ For a non-streaming request, Carbon supports 32,768 output tokens and Hydrogen s
 Both accept low, medium and high thinking. Hydrogen also accepts xhigh.
 See the Vertex model cards for [Carbon](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-carbon) and [Hydrogen](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-hydrogen).
 
+## Gemini 4 Neon
+
+Use `GoogleModels.Gemini4Neon` with the Google client on Vertex. Neon shares a 1,048,576-token context and supports
+up to 65,536 output tokens per unary or streaming request. It accepts low, medium, high (the default) and xhigh
+thinking; minimal thinking and thinking budgets are rejected. Sampling is fixed, so sampling controls are omitted,
+and only implicit caching is available. Images and documents share the 3,000-file limit per prompt.
+See the [Neon model card](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-neon).
+
 ## Explicit live validation
 
 The integration tests make paid provider calls and must be selected explicitly.

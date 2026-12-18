@@ -4,9 +4,9 @@ import ai.koog.agents.core.tools.ToolDescriptor
 import ai.koog.agents.core.tools.ToolParameterDescriptor
 import ai.koog.agents.core.tools.ToolParameterType
 import ai.koog.prompt.Prompt
-import ai.koog.prompt.executor.clients.ImageInputException
 import ai.koog.prompt.dsl.ModerationCategory
 import ai.koog.prompt.executor.clients.ConnectionTimeoutConfig
+import ai.koog.prompt.executor.clients.ImageInputException
 import ai.koog.prompt.executor.clients.LLMClientException
 import ai.koog.prompt.llm.LLMCapability
 import ai.koog.prompt.llm.LLMProvider
@@ -87,8 +87,10 @@ class BedrockLLMClientTest {
         val client = BedrockLLMClient(runtime, apiMethod = BedrockAPIMethod.Converse)
         val prompt = Prompt.build("image-dimensions") { user("Check image") }
         val model = BedrockModels.AnthropicClaude55Sonnet
-        assertEquals("Bedrock accepts images up to 3000 pixels per side in this request.",
-            assertFailsWith<ImageInputException> { client.execute(prompt, model) }.message)
+        assertEquals(
+            "Bedrock accepts images up to 3000 pixels per side in this request.",
+            assertFailsWith<ImageInputException> { client.execute(prompt, model) }.message
+        )
         assertFailsWith<ImageInputException> { client.executeStreaming(prompt, model).toList() }
     }
 
@@ -104,6 +106,7 @@ class BedrockLLMClientTest {
             "us.openai.gpt-6-astra" to BedrockModels.OpenAIGpt6Astra,
             "us.openai.gpt-6.2-astra" to BedrockModels.OpenAIGpt6_2Astra,
             "us.openai.gpt-6.2-sol" to BedrockModels.OpenAIGpt6_2Sol,
+            "us.openai.gpt-6.3-astra" to BedrockModels.OpenAIGpt6_3Astra,
         )
         val prompt = Prompt.build("gpt6") { user("Hello") }
         for ((id, model) in models) {
@@ -129,11 +132,16 @@ class BedrockLLMClientTest {
         assertEquals(listOf(0.25, -0.5, 1.0), client.embed("Text with \"quotes\"", model))
         assertEquals(model.id, captured?.modelId)
         val json = kotlinx.serialization.json.Json.parseToJsonElement(requireNotNull(captured).body!!.decodeToString())
-        assertEquals(kotlinx.serialization.json.Json.parseToJsonElement("""
+        assertEquals(
+            kotlinx.serialization.json.Json.parseToJsonElement(
+                """
             {"taskType":"SINGLE_EMBEDDING","singleEmbeddingParams":{
                 "embeddingPurpose":"GENERIC_INDEX","embeddingDimension":3072,
                 "text":{"truncationMode":"END","value":"Text with \"quotes\""}}}
-        """), json)
+        """
+            ),
+            json
+        )
     }
 
     @Test
@@ -146,7 +154,6 @@ class BedrockLLMClientTest {
             assertFailsWith<IllegalArgumentException> { client.executeStreaming(prompt, model).toList() }
         }
     }
-
 
     companion object {
         /*
@@ -768,12 +775,18 @@ class BedrockLLMClientTest {
         val model = BedrockModels.AnthropicClaude5Sonnet
 
         try {
-            assertEquals(cancellation.message, assertFailsWith<CancellationException> {
-                client.execute(prompt, model, emptyList())
-            }.message)
-            assertEquals(cancellation.message, assertFailsWith<CancellationException> {
-                client.executeStreaming(prompt, model, emptyList()).toList()
-            }.message)
+            assertEquals(
+                cancellation.message,
+                assertFailsWith<CancellationException> {
+                    client.execute(prompt, model, emptyList())
+                }.message
+            )
+            assertEquals(
+                cancellation.message,
+                assertFailsWith<CancellationException> {
+                    client.executeStreaming(prompt, model, emptyList()).toList()
+                }.message
+            )
         } finally {
             client.close()
         }

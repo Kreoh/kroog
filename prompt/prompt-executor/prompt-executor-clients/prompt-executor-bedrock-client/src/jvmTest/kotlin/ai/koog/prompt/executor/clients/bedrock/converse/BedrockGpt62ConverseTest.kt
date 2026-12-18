@@ -24,7 +24,12 @@ import kotlin.test.assertTrue
 import aws.sdk.kotlin.services.bedrockruntime.model.Tool as BedrockTool
 
 class BedrockGpt62ConverseTest {
-    private val models = listOf(BedrockModels.OpenAIGpt6_2Astra, BedrockModels.OpenAIGpt6_2Sol)
+    private val models = listOf(
+        BedrockModels.OpenAIGpt6_2Astra,
+        BedrockModels.OpenAIGpt6_2Sol,
+        BedrockModels.OpenAIGpt6_3Astra,
+        BedrockModels.OpenAIGpt6_3Astra.copy(id = "global.openai.gpt-6.3-astra"),
+    )
 
     @Test
     fun testStrictSchemaAndStreamingSupport() {

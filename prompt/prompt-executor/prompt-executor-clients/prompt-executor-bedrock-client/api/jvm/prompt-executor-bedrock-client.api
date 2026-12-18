@@ -280,6 +280,7 @@ public final class ai/koog/prompt/executor/clients/bedrock/BedrockModels : ai/ko
 	public final fun getOpenAIGpt6Astra ()Lai/koog/prompt/llm/LLModel;
 	public final fun getOpenAIGpt6_2Astra ()Lai/koog/prompt/llm/LLModel;
 	public final fun getOpenAIGpt6_2Sol ()Lai/koog/prompt/llm/LLModel;
+	public final fun getOpenAIGpt6_3Astra ()Lai/koog/prompt/llm/LLModel;
 	public final fun getOpenAIGptOss120B ()Lai/koog/prompt/llm/LLModel;
 	public final fun getOpenAIGptOss20B ()Lai/koog/prompt/llm/LLModel;
 }

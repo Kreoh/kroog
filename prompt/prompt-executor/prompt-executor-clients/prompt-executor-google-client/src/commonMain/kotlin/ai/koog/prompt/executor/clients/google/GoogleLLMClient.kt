@@ -1,16 +1,16 @@
 package ai.koog.prompt.executor.clients.google
 
-import ai.koog.prompt.executor.clients.ReasoningReplayFormat
 import ai.koog.agents.core.tools.ToolDescriptor
 import ai.koog.agents.core.tools.ToolParameterDescriptor
 import ai.koog.agents.core.tools.ToolParameterType
 import ai.koog.http.client.KoogHttpClient
 import ai.koog.prompt.Prompt
-import ai.koog.prompt.executor.clients.ImageInputException
 import ai.koog.prompt.dsl.ModerationResult
 import ai.koog.prompt.executor.clients.ConnectionTimeoutConfig
+import ai.koog.prompt.executor.clients.ImageInputException
 import ai.koog.prompt.executor.clients.LLMClient
 import ai.koog.prompt.executor.clients.LLMClientException
+import ai.koog.prompt.executor.clients.ReasoningReplayFormat
 import ai.koog.prompt.executor.clients.google.models.FunctionResponseInlineData
 import ai.koog.prompt.executor.clients.google.models.GoogleCandidate
 import ai.koog.prompt.executor.clients.google.models.GoogleCodeExecutionLanguage
@@ -58,9 +58,6 @@ import ai.koog.prompt.streaming.requireEndFrame
 import ai.koog.prompt.structure.annotations.InternalStructuredOutputApi
 import ai.koog.utils.time.KoogClock
 import io.github.oshai.kotlinlogging.KotlinLogging
-import kotlin.jvm.JvmOverloads
-import kotlin.uuid.ExperimentalUuidApi
-import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.Json
@@ -74,6 +71,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import kotlin.jvm.JvmOverloads
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
 /**
  * Configuration settings for the Google AI client.
@@ -148,6 +148,12 @@ public open class GoogleLLMClient @JvmOverloads constructor(
             GoogleModels.Gemini4Argon.id,
             GoogleModels.Gemini4Carbon.id,
             GoogleModels.Gemini4Hydrogen.id,
+            GoogleModels.Gemini4Neon.id,
+        )
+        private val DOCUMENT_SHARED_LIMIT_MODEL_IDS = setOf(
+            GoogleModels.Gemini4Carbon.id,
+            GoogleModels.Gemini4Hydrogen.id,
+            GoogleModels.Gemini4Neon.id,
         )
         private val FIXED_SAMPLING_MODEL_IDS = setOf(
             "gemini-3.5-flash-lite",
@@ -600,8 +606,8 @@ public open class GoogleLLMClient @JvmOverloads constructor(
         if (settings.defaultPath.trimEnd('/').endsWith("/publishers/google/models") &&
             profile != null
         ) {
-            // Vertex counts Office, OpenDocument and PDF inputs against the image limit on Carbon and Hydrogen.
-            val sharesDocumentLimit = model.id == GoogleModels.Gemini4Carbon.id || model.id == GoogleModels.Gemini4Hydrogen.id
+            // Vertex counts Office, OpenDocument and PDF inputs against the image limit on Carbon, Hydrogen and Neon.
+            val sharesDocumentLimit = model.id in DOCUMENT_SHARED_LIMIT_MODEL_IDS
             val count = contents.countFiles { mime ->
                 mime.startsWith("image/") || sharesDocumentLimit && mime.startsWith("application/")
             }
@@ -681,8 +687,11 @@ public open class GoogleLLMClient @JvmOverloads constructor(
                         (it as? JsonPrimitive)?.content.equals("xhigh", ignoreCase = true)
                     }
                 }
-            require(!requestsXhigh || (ModelCatalogue.find(model.id)?.reasoning as? ReasoningSupport.Supported)
-                ?.efforts?.containsKey("xhigh") == true) { "Model ${model.id} does not support xhigh thinking." }
+            require(
+                !requestsXhigh ||
+                    (ModelCatalogue.find(model.id)?.reasoning as? ReasoningSupport.Supported)
+                        ?.efforts?.containsKey("xhigh") == true
+            ) { "Model ${model.id} does not support xhigh thinking." }
         }
         if (profile != null) {
             val allowedLevels = (profile.reasoning as ReasoningSupport.Supported).efforts.keys
@@ -696,10 +705,13 @@ public open class GoogleLLMClient @JvmOverloads constructor(
             }
             rawThinkingConfigs.forEach { rawThinking ->
                 val thinking = rawThinking.jsonObject
-                require("thinkingBudget" !in thinking && "thinking_budget" !in thinking &&
-                    listOfNotNull(thinking["thinkingLevel"], thinking["thinking_level"]).all {
-                        it.jsonPrimitive.content.lowercase() in allowedLevels
-                    }) {
+                require(
+                    "thinkingBudget" !in thinking &&
+                        "thinking_budget" !in thinking &&
+                        listOfNotNull(thinking["thinkingLevel"], thinking["thinking_level"]).all {
+                            it.jsonPrimitive.content.lowercase() in allowedLevels
+                        }
+                ) {
                     "Model ${model.id} requires one of ${allowedLevels.joinToString()} without a manual thinking budget."
                 }
             }
@@ -707,9 +719,11 @@ public open class GoogleLLMClient @JvmOverloads constructor(
         val maxOutputTokens = if (isGemini4) {
             val unaryLimit = checkNotNull(profile).maxOutputTokens.toInt()
             val limit = if (streaming) profile.forStreaming().maxOutputTokens.toInt() else unaryLimit
-            require(googleParams.additionalProperties.orEmpty().keys.none {
-                it in setOf("cachedContent", "cached_content", "maxOutputTokens", "max_output_tokens")
-            }) {
+            require(
+                googleParams.additionalProperties.orEmpty().keys.none {
+                    it in setOf("cachedContent", "cached_content", "maxOutputTokens", "max_output_tokens")
+                }
+            ) {
                 "Model ${model.id} does not support explicit caching; set the output limit using maxTokens."
             }
             (googleParams.maxTokens ?: unaryLimit).also {
@@ -733,9 +747,15 @@ public open class GoogleLLMClient @JvmOverloads constructor(
             thinkingConfig = googleParams.thinkingConfig,
             additionalProperties = googleParams.additionalProperties
                 ?.filterKeys { supportsCustomSampling || it !in UNSUPPORTED_SAMPLING_PROPERTY_NAMES }
-                ?.filterKeys { !isGemini4 || it !in setOf(
-                    "frequencyPenalty", "frequency_penalty", "presencePenalty", "presence_penalty"
-                ) }
+                ?.filterKeys {
+                    !isGemini4 ||
+                        it !in setOf(
+                            "frequencyPenalty",
+                            "frequency_penalty",
+                            "presencePenalty",
+                            "presence_penalty"
+                        )
+                }
                 ?.takeIf { it.isNotEmpty() }
         )
 

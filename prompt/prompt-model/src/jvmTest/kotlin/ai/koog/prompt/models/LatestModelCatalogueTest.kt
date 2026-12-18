@@ -198,8 +198,16 @@ class LatestModelCatalogueTest {
 
     @Test
     fun testCodexProfilesPreserveRouteSpecificBudgetsAndCapabilities() {
-        val ids = listOf("gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna",
-            "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna")
+        val ids = listOf(
+            "gpt-6.1-sol",
+            "gpt-6.1-terra",
+            "gpt-6-astra",
+            "gpt-6-sol",
+            "gpt-6-luna",
+            "gpt-5.6-sol",
+            "gpt-5.6-terra",
+            "gpt-5.6-luna"
+        )
         ids.forEach { id ->
             val semantic = assertNotNull(ModelCatalogue.find(id))
             val route = assertNotNull(ModelCatalogue.find(id, ProviderApi.CODEX_RESPONSES))
@@ -296,20 +304,59 @@ class LatestModelCatalogueTest {
     }
 
     @Test
+    fun testGpt63AstraRouteProfiles() {
+        val id = "gpt-6.3-astra"
+        val model = assertNotNull(ModelCatalogue.find(id))
+        assertEquals(ModelPublisher.OPENAI, model.publisher)
+        assertEquals(922_000, model.maxInputTokens)
+        assertEquals(128_000, model.maxOutputTokens)
+        assertEquals(setOf("low", "medium", "high", "xhigh", "max"), efforts(model))
+        assertEquals(model.providerApis, model.temperature.omittedProviderApis)
+        assertEquals(setOf("text/plain", "image/jpeg", "image/png", "image/gif", "image/webp"), model.supportedMimeTypes)
+        assertEquals(setOf(ProviderApi.OPENAI_RESPONSES), model.explicitPromptCachingApis)
+
+        val responses = assertNotNull(ModelCatalogue.find(id, ProviderApi.OPENAI_RESPONSES))
+        assertTrue(responses.structuredOutput)
+        assertTrue(responses.hostedExecution)
+        assertTrue(ModelCatalogue.supportsHostedShell(id, ProviderApi.OPENAI_RESPONSES))
+        val converse = assertNotNull(ModelCatalogue.find(id, ProviderApi.BEDROCK_CONVERSE))
+        assertTrue(converse.structuredOutput)
+        assertTrue(converse.forStreaming().structuredOutput)
+        assertFalse(converse.hostedExecution)
+        // Bedrock Mantle serves the OpenAI-compatible routes; GPT-6.3 Astra has not been verified there.
+        for (api in listOf(
+            ProviderApi.AZURE_RESPONSES,
+            ProviderApi.CODEX_RESPONSES,
+            ProviderApi.OPENAI_COMPATIBLE_RESPONSES,
+            ProviderApi.OPENAI_COMPATIBLE_CHAT_COMPLETIONS,
+        )) {
+            assertEquals(
+                ModelProviderApiCompatibility.Unsupported(ModelProviderApiUnsupportedReason.MODEL_SUPPORT_NOT_ESTABLISHED),
+                model.compatibility(api),
+            )
+            assertNull(ModelCatalogue.find(id, api))
+        }
+        assertEquals(ModelProviderApiCompatibility.Undeclared, model.compatibility(ProviderApi.VERTEX_GEMINI_GENERATE_CONTENT))
+        assertNull(ModelCatalogue.find(id, ProviderApi.VERTEX_GEMINI_GENERATE_CONTENT))
+    }
+
+    @Test
     fun testGemini4VertexUnaryBudgetsAndThinkingLevels() {
         val api = ProviderApi.VERTEX_GEMINI_GENERATE_CONTENT
-        for ((id, output) in mapOf("gemini-4-carbon" to 32_768L, "gemini-4-hydrogen" to 65_536L)) {
+        for ((id, output) in mapOf("gemini-4-carbon" to 32_768L, "gemini-4-hydrogen" to 65_536L, "gemini-4-neon" to 65_536L)) {
             val profile = assertNotNull(ModelCatalogue.find(id, api))
             assertEquals(1_048_576 - output, profile.maxInputTokens)
             assertEquals(output, profile.maxOutputTokens)
             val stream = profile.forStreaming()
             assertEquals(65_536L, stream.maxOutputTokens)
             assertEquals(1_048_576L, stream.maxInputTokens + stream.maxOutputTokens)
-            assertEquals(ModelProviderApiCompatibility.Unsupported(ModelProviderApiUnsupportedReason.MODEL_SUPPORT_NOT_ESTABLISHED),
-                profile.compatibility(ProviderApi.GEMINI_GENERATE_CONTENT))
+            assertEquals(
+                ModelProviderApiCompatibility.Unsupported(ModelProviderApiUnsupportedReason.MODEL_SUPPORT_NOT_ESTABLISHED),
+                profile.compatibility(ProviderApi.GEMINI_GENERATE_CONTENT)
+            )
             assertNull(ModelCatalogue.find(id, ProviderApi.GEMINI_GENERATE_CONTENT))
             val levels = setOf("low", "medium", "high")
-            assertEquals(if (id == "gemini-4-hydrogen") levels + "xhigh" else levels, efforts(profile))
+            assertEquals(if (id == "gemini-4-carbon") levels else levels + "xhigh", efforts(profile))
             assertEquals(setOf(api), profile.temperature.omittedProviderApis)
             assertTrue("application/vnd.oasis.opendocument.text" in profile.supportedMimeTypes)
             assertTrue(profile.structuredOutput)

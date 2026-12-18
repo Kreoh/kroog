@@ -24,6 +24,7 @@ class ModelIdentifierParsingTest {
     @Test
     fun testOpenAIChatModels() {
         assertEquals(OpenAIModels.Chat.GPT6_2Astra, getModelFromIdentifier("openai.chat.gpt6_2astra"))
+        assertEquals(OpenAIModels.Chat.GPT6_3Astra, getModelFromIdentifier("openai.chat.gpt6_3astra"))
         assertEquals(OpenAIModels.Chat.GPT6_2Sol, getModelFromIdentifier("openai.chat.gpt6_2sol"))
 
         // Test GPT-4o
@@ -260,6 +261,7 @@ class ModelIdentifierParsingTest {
             "google.gemini3_7flash" to GoogleModels.Gemini3_7Flash,
             "google.gemini4carbon" to GoogleModels.Gemini4Carbon,
             "google.gemini4hydrogen" to GoogleModels.Gemini4Hydrogen,
+            "google.gemini4neon" to GoogleModels.Gemini4Neon,
             "google.gemini_embedding001" to GoogleModels.Embeddings.GeminiEmbedding001,
         )
     )

@@ -16,6 +16,10 @@ requirements.
 
 ### Supported Models
 
+### GPT-6.3 Astra
+
+Select `OpenAIModels.Chat.GPT6_3Astra` for a 1,050,000-token context window, up to 922,000 input tokens and up to 128,000 output tokens. It defaults to Responses for tool calling, and explicit Chat Completions supports text generation. Reasoning efforts are `LOW`, `MEDIUM` (the provider default), `HIGH`, `XHIGH` and `MAX`; `NONE` and `MINIMAL` are rejected. Sampling controls and output log probabilities are omitted. Responses supports strict JSON Schema, encrypted reasoning replay and the hosted shell. The OpenAI API also accepts audio input on Responses, but this client has no Responses audio path, so Kroog declares text and image input only. Azure and Codex availability is not established. [Model page](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
+
 ### GPT-6.2 Astra and Sol
 
 Select `OpenAIModels.Chat.GPT6_2Astra` or `OpenAIModels.Chat.GPT6_2Sol` for a 1,050,000-token context window

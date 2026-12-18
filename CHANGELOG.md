@@ -1,3 +1,26 @@
+# Kroog 1.4.0-kroog.1
+
+Based on Koog 1.4.0. Stable modules use `1.4.0-kroog.1` and beta modules use `1.4.0-beta-kroog.1`. The base follows the incorporated upstream release and resets the Kroog revision to 1. These notes do not announce Maven Central publication. See the [Koog 1.4.0 alignment audit](docs/upstream/koog-1.4.0-alignment.md).
+
+## Incorporated Koog 1.4.0
+
+- Keep tool results that remain in the request ahead of results converted to text for missing tools, so Anthropic and Bedrock Converse accept parallel calls when only some tools are registered. User messages with nothing to convert keep their order.
+- Bedrock Converse keeps JSON strings such as `"1917"` as strings when replaying tool arguments, sends non-finite numbers as strings, forwards `BedrockConverseParams.requestMetadata` on `Converse` and `ConverseStream` requests, and keeps `required` and `additionalProperties` on nested object parameters.
+- Make the Langfuse exporter compatible with the Langfuse v4 data model. Requests carry `x-langfuse-ingestion-version: 4`. The `create_agent` root observation receives the run input and output and the run session, and node and subgraph observations receive their input and output. The `invoke_agent` span reports only the assistant responses of the live conversation as its output and sums its usage from them. Tool spans carry the run ID as `gen_ai.conversation.id`.
+- With `setShutdownOnAgentClose(true)`, the OpenTelemetry feature flushes span processors before shutting the SDK down, so the last spans of a short-lived process reach the exporter.
+- Upstream also adds multi-line SSE framing in the AgentCore runtime, every message part in Langfuse spans, and Gemini cached and thinking tokens in Langfuse usage details. Kroog already carried these; Langfuse usage details keep Kroog's inclusive output count and report each token in one pricing category.
+
+## Fixes
+
+- Decode `reasoning_text` content parts announced by OpenAI Responses `response.content_part` stream events. Streams from reasoning models that emit these events no longer fail to decode, and message content parts decode as before.
+- Read Chat Completions reasoning text from a `reasoning` field when an OpenAI-compatible provider sends it in place of `reasoning_content`, in stream deltas and in assistant messages, so streams emit reasoning frames before the tool call or answer that follows. A present `reasoning_content` takes precedence, a `reasoning` value that is not a string is ignored as before, and requests still send `reasoning_content`.
+
+## Models
+
+- Add GPT-6.3 Astra as `OpenAIModels.Chat.GPT6_3Astra` on OpenAI Responses, with a 1,050,000-token context, 922,000 input tokens and 128,000 output tokens. Reasoning efforts are low, medium, high, xhigh and max; sampling controls are omitted. Explicit Chat Completions supports text generation. On Bedrock, `BedrockModels.OpenAIGpt6_3Astra` follows the GPT-6.2 rules for Converse. Azure, Codex and Bedrock Mantle availability is not established, and `BedrockMantleLLMClient` rejects the model before sending a request. See the [OpenAI client guide](prompt/prompt-executor/prompt-executor-clients/prompt-executor-openai-client/Module.md) and the [Bedrock client guide](prompt/prompt-executor/prompt-executor-clients/prompt-executor-bedrock-client/Module.md).
+- Add Gemini 4 Neon as `GoogleModels.Gemini4Neon` on Vertex GenerateContent, with up to 983,040 input tokens and 65,536 output tokens from a shared 1,048,576-token context. Thinking levels are low, medium, high and xhigh; sampling controls are omitted. Direct Gemini GenerateContent support is not established. See the [Codex and Argon guide](docs/codex-and-argon.md#gemini-4-neon).
+- Register both models in `ModelCatalogue` with their supported and unsupported provider APIs, and resolve them by identifier in `koog-ktor`.
+
 # Kroog 1.3.0-kroog.10
 
 Based on Koog 1.3.0. Stable modules use `1.3.0-kroog.10` and beta modules use `1.3.0-beta-kroog.10`.
@@ -255,6 +278,26 @@ The live transcription and header changes passed 354 focused JVM tests (26 Ktor 
 # Upstream release history
 
 The entries and publication dates below describe upstream Koog releases.
+
+# 1.4.0
+> Published 27 November 2026
+
+## Improvements
+
+- **Langfuse v4 compatibility**: `addLangfuseExporter` now sends the `x-langfuse-ingestion-version: 4` header, so traces use the Langfuse v4 observations-first data model instead of the delayed legacy path. It also copies the run input and output onto the root `create_agent` observation, sets `gen_ai.conversation.id` on `create_agent` and `execute_tool` spans so they can be filtered by session, and maps `koog.node.input` and `koog.node.output` to `langfuse.observation.input` and `langfuse.observation.output` on node spans (#2227, #2340)
+- **Gemini cached and thinking tokens in Langfuse**: The Google client now also puts `thoughtsTokenCount` into `ResponseMetaInfo.metadata`, in both the streaming and non-streaming paths. `LangfuseSpanAdapter` turns the cached and thinking token counts into `langfuse.observation.usage_details`, so Langfuse prices Gemini calls correctly. Spans from other providers do not change (#2303)
+
+## Bug Fixes
+
+- **Every message part in Langfuse spans**: `LangfuseSpanAdapter` now writes the whole input history and the response as single `gen_ai.prompt` and `gen_ai.completion` JSON arrays in the OpenAI message shape. Answer text, readable reasoning, all tool calls and all tool results are now visible. Previously, Claude 5 signature-only thinking blocks produced empty outputs, text next to reasoning or tool calls was lost, and only the first of several parallel tool results was kept. Writing one attribute per message list also keeps long runs under the OTel SDK's 128-attributes-per-span limit (#2298)
+- **OpenTelemetry `invoke_agent` span and shutdown flush**: The `invoke_agent` span now reports the live conversation's assistant responses and real token usage, instead of echoing the configured prompt with zero usage. With `setShutdownOnAgentClose(true)`, `closeSdks()` now flushes the batch processor before shutdown, so the final spans (including `create_agent` and `invoke_agent`) are no longer dropped (#2340)
+- **Tool results order with missing tools**: `MissingToolsConversionStrategy.Missing` now keeps the remaining tool results ahead of the text parts converted from missing tools. Before, a parallel call to an unregistered tool made Anthropic models (direct or via Bedrock Converse) reject the whole request instead of receiving a recoverable error (#2318)
+- **Bedrock Converse fixes**: String tool arguments such as `"1917"` stay strings when history is replayed, and `"Infinity"` and `"NaN"` no longer fail the request. `BedrockConverseParams.requestMetadata` now reaches `ConverseRequest` and `ConverseStreamRequest`. Nested object parameters keep their `required` and `additionalProperties` constraints in the tool schema (#2316)
+- **Multi-line SSE chunks in Ktor**: `respondTextStream` and `respondInvocationText` (with `Accept: text/event-stream`) now write each line of a chunk as its own `data:` field, so spec-compliant clients no longer drop text after an embedded newline (#2289, #2292)
+
+## Build & CI
+
+- **Sharded Dokka and tuned CI memory**: Split Dokka generation into four shards that are aggregated in a separate job, lowered the default Gradle heap and capped worker and Kotlin daemon memory, and bumped GitHub Actions versions (#2333)
 
 # 1.3.0
 > Published 23 September 2026

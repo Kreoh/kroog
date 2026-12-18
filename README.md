@@ -6,7 +6,7 @@
 
 Kroog is a JVM framework for building AI agents in Kotlin and Java. Define tools, connect a language model and build workflows that can call external services, retain conversation history and stream responses.
 
-It is Kreoh's fork of [Koog](https://github.com/JetBrains/koog), based on Koog 1.3.0, with additional model support and improvements to provider replay, prompt caching and token accounting. Kotlin packages remain under `ai.koog`; Maven coordinates use `com.kreoh.kroog`.
+It is Kreoh's fork of [Koog](https://github.com/JetBrains/koog), based on Koog 1.4.0 as compared with upstream on 18 December 2026, with additional model support and improvements to provider replay, prompt caching and token accounting. Kotlin packages remain under `ai.koog`; Maven coordinates use `com.kreoh.kroog`.
 
 ## What you can build
 
@@ -19,13 +19,15 @@ It is Kreoh's fork of [Koog](https://github.com/JetBrains/koog), based on Koog 1
 
 Kroog also provides prompt cache policies, separate cache-read and cache-write token counts, batch embeddings and reusable skills with immutable reference files. See the [skills guide](skills/README.md) for loading skills and configuring trusted filesystem sources.
 
-Revision 10 reports OpenAI Responses status and incomplete reasons when history compression receives an empty summary. See the [revision 10 release notes](CHANGELOG.md#kroog-130-kroog10).
+Kroog `1.4.0-kroog.1` incorporates Koog 1.4.0, adds GPT-6.3 Astra and Gemini 4 Neon, decodes reasoning text parts in OpenAI Responses streams, and reads the `reasoning` field that some OpenAI-compatible providers use for Chat Completions reasoning. See the [`1.4.0-kroog.1` release notes](CHANGELOG.md#kroog-140-kroog1).
 
-Revision 9 adds shell execution in OpenAI-managed containers through direct OpenAI Responses, with streamed results and replay of completed shell calls. See the [hosted shell guide](prompt/prompt-executor/prompt-executor-clients/prompt-executor-openai-client/Module.md#hosted-shell-execution) and [revision 9 release notes](CHANGELOG.md#kroog-130-kroog9).
+Kroog `1.3.0-kroog.10` reports OpenAI Responses status and incomplete reasons when history compression receives an empty summary. See the [revision 10 release notes](CHANGELOG.md#kroog-130-kroog10).
 
-Revision 8 preserves reusable prompt prefixes across OpenAI Responses turns and supports explicit cache lifetimes and breakpoints on tool results. See the [revision 8 release notes](CHANGELOG.md#kroog-130-kroog8).
+Kroog `1.3.0-kroog.9` adds shell execution in OpenAI-managed containers through direct OpenAI Responses, with streamed results and replay of completed shell calls. See the [hosted shell guide](prompt/prompt-executor/prompt-executor-clients/prompt-executor-openai-client/Module.md#hosted-shell-execution) and [revision 9 release notes](CHANGELOG.md#kroog-130-kroog9).
 
-Revision 7 adds five models, exposes streaming token budgets in the catalogue and upgrades the SQL modules to Exposed 1.6.0. See the [release notes and SQL migration instructions](CHANGELOG.md#kroog-130-kroog7).
+Kroog `1.3.0-kroog.8` preserves reusable prompt prefixes across OpenAI Responses turns and supports explicit cache lifetimes and breakpoints on tool results. See the [revision 8 release notes](CHANGELOG.md#kroog-130-kroog8).
+
+Kroog `1.3.0-kroog.7` adds five models, exposes streaming token budgets in the catalogue and upgrades the SQL modules to Exposed 1.6.0. See the [release notes and SQL migration instructions](CHANGELOG.md#kroog-130-kroog7).
 
 ## Installation
 
@@ -122,19 +124,19 @@ Kroog supports OpenAI, Anthropic, Google, Amazon Bedrock, Azure OpenAI, DeepSeek
 
 | Model family | Integration |
 | --- | --- |
-| OpenAI GPT-6 Astra, Sol and Luna; GPT-6.1 Sol and Terra, GPT-6.2 Astra and Sol | OpenAI Responses. GPT-6.1 Terra and both GPT-6.2 models also support Azure Responses. Selected models additionally use Bedrock and compatible APIs |
+| OpenAI GPT-6 Astra, Sol and Luna; GPT-6.1 Sol and Terra, GPT-6.2 Astra and Sol, GPT-6.3 Astra | OpenAI Responses. GPT-6.1 Terra and both GPT-6.2 models also support Azure Responses. Selected models additionally use Bedrock and compatible APIs |
 | OpenAI GPT-5.2, GPT-5.4, GPT-5.4 mini and nano, GPT-5.5 and GPT-5.5 Pro | Direct OpenAI Responses supports hosted shell on these models and their registered snapshots. GPT-5.5 Pro supports non-streaming requests |
 | OpenAI Codex models | Codex Responses with an explicitly selected account |
 | Anthropic Claude Opus 5.5, Sonnet 5.5 and Fable 5.2 | Anthropic Messages, Vertex AI and Bedrock |
-| Google Gemini 3.8 Flash and Gemini 4 Argon, Carbon and Hydrogen | Google client with Vertex AI support |
+| Google Gemini 3.8 Flash and Gemini 4 Argon, Carbon, Hydrogen and Neon | Google client with Vertex AI support |
 | DeepSeek | DeepSeek client and compatible APIs |
 | Other hosted and local models | OpenRouter, Ollama and provider-specific clients |
 
-The model table applies to revision 10 and reflects the provider definitions and catalogue reviewed on 25 November 2026 for revision 9. See the [Koog 1.3.0 alignment audit](docs/upstream/koog-1.3.0-alignment.md).
+The model table applies to `1.4.0-kroog.1`. GPT-6.3 Astra and Gemini 4 Neon were checked against the provider definitions and catalogue on 18 December 2026; the other entries reflect the review of 25 November 2026. See the [Koog 1.4.0 alignment audit](docs/upstream/koog-1.4.0-alignment.md).
 
 Use `ModelCatalogue.find(id, api)` to look up token limits, reasoning settings, sampling restrictions, supported MIME types, structured output and hosted execution for a specific model and API. Check shell support with `ModelCatalogue.supportsHostedShell(id, api)`. See the [model catalogue](prompt/prompt-model/src/commonMain/kotlin/ai/koog/prompt/models/ModelCatalogue.kt) for the complete list.
 
-Use `ProviderApi.ANTHROPIC_MESSAGES` for direct Fable 5.2 requests. For Carbon and Hydrogen, use `VERTEX_GEMINI_GENERATE_CONTENT`. Direct Gemini GenerateContent support for these two models is pending verification. Call `forStreaming()` on the route profile for streaming token budgets and schema support.
+Use `ProviderApi.ANTHROPIC_MESSAGES` for direct Fable 5.2 requests. For Carbon, Hydrogen and Neon, use `VERTEX_GEMINI_GENERATE_CONTENT`. Direct Gemini GenerateContent support for these models is pending verification. Call `forStreaming()` on the route profile for streaming token budgets and schema support.
 
 For Codex account selection, supported models and Gemini 4 Argon configuration, see the [Codex and Argon guide](docs/codex-and-argon.md).
 
