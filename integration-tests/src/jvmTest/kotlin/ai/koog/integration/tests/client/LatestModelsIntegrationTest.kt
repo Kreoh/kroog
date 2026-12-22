@@ -1,8 +1,8 @@
 package ai.koog.integration.tests.client
 
 import ai.koog.agents.core.tools.ToolDescriptor
-import ai.koog.http.client.KoogHttpClient
 import ai.koog.http.client.HttpClientFactoryResolver
+import ai.koog.http.client.KoogHttpClient
 import ai.koog.integration.tests.utils.Models
 import ai.koog.prompt.dsl.prompt
 import ai.koog.prompt.executor.clients.LLMClient
@@ -14,8 +14,8 @@ import ai.koog.prompt.executor.clients.anthropic.AnthropicVertexLLMClient
 import ai.koog.prompt.executor.clients.anthropic.models.AnthropicEffort
 import ai.koog.prompt.executor.clients.anthropic.models.AnthropicThinking
 import ai.koog.prompt.executor.clients.anthropic.models.AnthropicThinkingDisplay
-import ai.koog.prompt.executor.clients.google.GoogleLLMClient
 import ai.koog.prompt.executor.clients.google.GoogleClientSettings
+import ai.koog.prompt.executor.clients.google.GoogleLLMClient
 import ai.koog.prompt.executor.clients.google.GoogleModels
 import ai.koog.prompt.executor.clients.google.GoogleParams
 import ai.koog.prompt.executor.clients.google.models.GoogleThinkingConfig
@@ -35,9 +35,9 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNamingStrategy
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.long
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import org.junit.jupiter.api.Test
 import java.net.URI
 import java.net.http.HttpClient
@@ -60,16 +60,31 @@ class LatestModelsIntegrationTest {
         val model = OpenAIModels.Chat.GPT6_1Sol
         Models.assumeAvailable(model.provider)
         val key = credential("OPEN_AI_API_TEST_KEY", "OPENAI_API_KEY")
-        val metadata = modelMetadata("https://api.openai.com/v1/models/" + model.id,
-            mapOf("Authorization" to "Bearer " + key))
+        val metadata = modelMetadata(
+            "https://api.openai.com/v1/models/" + model.id,
+            mapOf("Authorization" to "Bearer " + key)
+        )
         assertEquals(model.id, metadata.getValue("id").jsonPrimitive.content)
         OpenAILLMClient(key).use { client ->
-            checkGeneration(client, model, OpenAIResponsesParams(
-                maxTokens = 2048, reasoning = ReasoningConfig(effort = ReasoningEffort.LOW), stateless = true,
-            ))
-            val chat = client.execute(prompt("sol61-live-chat", params = OpenAIChatParams(
-                maxTokens = 2048, reasoningEffort = ReasoningEffort.LOW,
-            )) { user("Reply with the single word PONG.") }, model)
+            checkGeneration(
+                client,
+                model,
+                OpenAIResponsesParams(
+                    maxTokens = 2048,
+                    reasoning = ReasoningConfig(effort = ReasoningEffort.LOW),
+                    stateless = true,
+                )
+            )
+            val chat = client.execute(
+                prompt(
+                    "sol61-live-chat",
+                    params = OpenAIChatParams(
+                        maxTokens = 2048,
+                        reasoningEffort = ReasoningEffort.LOW,
+                    )
+                ) { user("Reply with the single word PONG.") },
+                model
+            )
             assertTrue(chat.parts.filterIsInstance<MessagePart.Text>().joinToString { it.text }.contains("PONG"))
             assertTrue((chat.metaInfo.outputTokensCount ?: 0) > 0)
         }
@@ -102,10 +117,14 @@ class LatestModelsIntegrationTest {
         assertEquals(model.contextLength, metadata.getValue("inputTokenLimit").jsonPrimitive.long)
         assertEquals(model.maxOutputTokens, metadata.getValue("outputTokenLimit").jsonPrimitive.long)
         GoogleLLMClient(key).use { client ->
-            checkGeneration(client, model, GoogleParams(
-                maxTokens = 2048,
-                thinkingConfig = GoogleThinkingConfig(thinkingLevel = GoogleThinkingLevel.LOW),
-            ))
+            checkGeneration(
+                client,
+                model,
+                GoogleParams(
+                    maxTokens = 2048,
+                    thinkingConfig = GoogleThinkingConfig(thinkingLevel = GoogleThinkingLevel.LOW),
+                )
+            )
         }
     }
 
@@ -130,10 +149,14 @@ class LatestModelsIntegrationTest {
             defaultPath = "v1/projects/$project/locations/$location/publishers/google/models",
         )
         GoogleLLMClient(settings = settings, httpClient = vertexHttpClient(location)).use { client ->
-            checkGeneration(client, model, GoogleParams(
-                maxTokens = 2048,
-                thinkingConfig = GoogleThinkingConfig(thinkingLevel = GoogleThinkingLevel.LOW),
-            ))
+            checkGeneration(
+                client,
+                model,
+                GoogleParams(
+                    maxTokens = 2048,
+                    thinkingConfig = GoogleThinkingConfig(thinkingLevel = GoogleThinkingLevel.LOW),
+                )
+            )
         }
     }
 
@@ -149,20 +172,30 @@ class LatestModelsIntegrationTest {
             defaultPath = "v1/projects/$project/locations/$location/publishers/google/models",
         )
         GoogleLLMClient(settings = settings, httpClient = vertexHttpClient(location)).use { client ->
-            checkGeneration(client, model, GoogleParams(
-                maxTokens = 2048,
-                thinkingConfig = GoogleThinkingConfig(thinkingLevel = GoogleThinkingLevel.LOW),
-            ))
-            val response = client.execute(prompt("argon-structured", params = GoogleParams(
-                maxTokens = 2048,
-                thinkingConfig = GoogleThinkingConfig(thinkingLevel = GoogleThinkingLevel.LOW),
-                schema = LLMParams.Schema.JSON.Standard(
-                    name = "probe",
-                    schema = Json.parseToJsonElement(
-                        """{"type":"object","properties":{"answer":{"type":"string"}},"required":["answer"],"additionalProperties":false}"""
-                    ).jsonObject,
-                ),
-            )) { user("Return JSON with answer equal to PONG.") }, model)
+            checkGeneration(
+                client,
+                model,
+                GoogleParams(
+                    maxTokens = 2048,
+                    thinkingConfig = GoogleThinkingConfig(thinkingLevel = GoogleThinkingLevel.LOW),
+                )
+            )
+            val response = client.execute(
+                prompt(
+                    "argon-structured",
+                    params = GoogleParams(
+                        maxTokens = 2048,
+                        thinkingConfig = GoogleThinkingConfig(thinkingLevel = GoogleThinkingLevel.LOW),
+                        schema = LLMParams.Schema.JSON.Standard(
+                            name = "probe",
+                            schema = Json.parseToJsonElement(
+                                """{"type":"object","properties":{"answer":{"type":"string"}},"required":["answer"],"additionalProperties":false}"""
+                            ).jsonObject,
+                        ),
+                    )
+                ) { user("Return JSON with answer equal to PONG.") },
+                model
+            )
             val body = response.parts.filterIsInstance<MessagePart.Text>().joinToString("") { it.text }
             assertEquals("PONG", Json.parseToJsonElement(body).jsonObject.getValue("answer").jsonPrimitive.content)
             println("Argon structured usage: input=${response.metaInfo.inputTokensCount}, output=${response.metaInfo.outputTokensCount}")
@@ -180,10 +213,14 @@ class LatestModelsIntegrationTest {
             settings = settings,
             httpClient = vertexHttpClient(settings.location, JsonNamingStrategy.SnakeCase),
         ).use { client ->
-            checkGeneration(client, model, AnthropicParams(
-                maxTokens = 2048,
-                thinking = AnthropicThinking.Adaptive(AnthropicThinkingDisplay.SUMMARIZED, AnthropicEffort.LOW),
-            ))
+            checkGeneration(
+                client,
+                model,
+                AnthropicParams(
+                    maxTokens = 2048,
+                    thinking = AnthropicThinking.Adaptive(AnthropicThinkingDisplay.SUMMARIZED, AnthropicEffort.LOW),
+                )
+            )
         }
     }
 
@@ -216,12 +253,19 @@ class LatestModelsIntegrationTest {
         assertEquals(model.id, metadata.getValue("id").jsonPrimitive.content)
         // OpenAI's Models API does not expose token limits. Catalogue limits are verified against official specifications.
         OpenAILLMClient(key).use { client ->
-            checkGeneration(client, model, OpenAIResponsesParams(
-                maxTokens = 2048, reasoning = ReasoningConfig(effort = ReasoningEffort.LOW), stateless = true,
-            ))
+            checkGeneration(
+                client,
+                model,
+                OpenAIResponsesParams(
+                    maxTokens = 2048,
+                    reasoning = ReasoningConfig(effort = ReasoningEffort.LOW),
+                    stateless = true,
+                )
+            )
             val response = client.execute(
                 toolPrompt(OpenAIChatParams(maxTokens = 256, reasoningEffort = ReasoningEffort.NONE)),
-                model, listOf(probeTool),
+                model,
+                listOf(probeTool),
             )
             assertEquals("read_probe", response.parts.filterIsInstance<MessagePart.Tool.Call>().single().tool)
         }
@@ -230,33 +274,48 @@ class LatestModelsIntegrationTest {
     private suspend fun checkAnthropic(model: LLModel) {
         Models.assumeAvailable(model.provider)
         val key = credential("ANTHROPIC_API_TEST_KEY", "ANTHROPIC_API_KEY")
-        val metadata = modelMetadata("https://api.anthropic.com/v1/models/${model.id}", mapOf(
-            "x-api-key" to key, "anthropic-version" to "2023-06-01",
-        ))
+        val metadata = modelMetadata(
+            "https://api.anthropic.com/v1/models/${model.id}",
+            mapOf(
+                "x-api-key" to key,
+                "anthropic-version" to "2023-06-01",
+            )
+        )
         assertEquals(model.contextLength, metadata.getValue("max_input_tokens").jsonPrimitive.long)
         assertEquals(model.maxOutputTokens, metadata.getValue("max_tokens").jsonPrimitive.long)
         AnthropicLLMClient(key).use { client ->
-            checkGeneration(client, model, AnthropicParams(
-                maxTokens = 2048,
-                thinking = AnthropicThinking.Adaptive(AnthropicThinkingDisplay.SUMMARIZED, AnthropicEffort.LOW),
-            ))
+            checkGeneration(
+                client,
+                model,
+                AnthropicParams(
+                    maxTokens = 2048,
+                    thinking = AnthropicThinking.Adaptive(AnthropicThinkingDisplay.SUMMARIZED, AnthropicEffort.LOW),
+                )
+            )
         }
     }
 
     private suspend fun checkGeneration(client: LLMClient, model: LLModel, params: LLMParams) {
-        val streamed = client.executeStreaming(prompt("live-stream", params = params) {
-            user("Reply with the single word PONG.")
-        }, model).toList().toMessageResponse()
+        val streamed = client.executeStreaming(
+            prompt("live-stream", params = params) {
+                user("Reply with the single word PONG.")
+            },
+            model
+        ).toList().toMessageResponse()
         assertTrue(streamed.parts.filterIsInstance<MessagePart.Text>().joinToString { it.text }.contains("PONG"))
         assertTrue((streamed.metaInfo.inputTokensCount ?: 0) > 0)
         val called = client.execute(toolPrompt(params), model, listOf(probeTool))
         val call = called.parts.filterIsInstance<MessagePart.Tool.Call>().single()
         assertEquals("read_probe", call.tool)
-        val answer = client.execute(prompt("live-replay", params = params) {
-            user("Call read_probe, then reply with only the returned value.")
-            message(called)
-            toolResult(tool = call.tool, output = "probe-739", id = call.id)
-        }, model, listOf(probeTool))
+        val answer = client.execute(
+            prompt("live-replay", params = params) {
+                user("Call read_probe, then reply with only the returned value.")
+                message(called)
+                toolResult(tool = call.tool, output = "probe-739", id = call.id)
+            },
+            model,
+            listOf(probeTool)
+        )
         assertTrue(answer.parts.filterIsInstance<MessagePart.Text>().joinToString { it.text }.contains("probe-739"))
         assertTrue((answer.metaInfo.outputTokensCount ?: 0) > 0)
         if (model == GoogleModels.Gemini4Argon) {

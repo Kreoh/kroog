@@ -15,7 +15,11 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /** Wire format of native reasoning stored with an assistant turn. */
 public enum class ReasoningReplayFormat {
-    CHAT_COMPLETIONS, RESPONSES, GEMINI, ANTHROPIC, BEDROCK;
+    CHAT_COMPLETIONS,
+    RESPONSES,
+    GEMINI,
+    ANTHROPIC,
+    BEDROCK;
 
     private fun stamp(meta: ResponseMetaInfo, model: LLModel): ResponseMetaInfo = meta.copy(
         modelId = model.id,
@@ -24,8 +28,11 @@ public enum class ReasoningReplayFormat {
 
     /** Record the originating model and format when the response actually contains reasoning. */
     public fun record(message: Message.Assistant, model: LLModel): Message.Assistant =
-        if (message.parts.any { it is MessagePart.Reasoning }) message.copy(metaInfo = stamp(message.metaInfo, model))
-        else message
+        if (message.parts.any { it is MessagePart.Reasoning }) {
+            message.copy(metaInfo = stamp(message.metaInfo, model))
+        } else {
+            message
+        }
 
     /** Record the same origin in the terminal metadata used to reconstruct streamed messages. */
     public fun record(frames: Flow<StreamFrame>, model: LLModel): Flow<StreamFrame> = flow {
@@ -82,7 +89,8 @@ public enum class ReasoningReplayFormat {
         if (!model.supports(LLMCapability.Thinking) || sourceId == null) return false
         if (sourceId == model.id && (origin == name || origin == null)) return true
         val source = semanticClaudeId(sourceId) ?: return false
-        return usesClaudeBlocks && (origin == null || origin == ANTHROPIC.name || origin == BEDROCK.name) &&
+        return usesClaudeBlocks &&
+            (origin == null || origin == ANTHROPIC.name || origin == BEDROCK.name) &&
             source == semanticClaudeId(model.id)
     }
 

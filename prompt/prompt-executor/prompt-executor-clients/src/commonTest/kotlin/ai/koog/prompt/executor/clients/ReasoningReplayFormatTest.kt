@@ -38,7 +38,8 @@ internal class ReasoningReplayFormatTest {
         val message = Message.Assistant(MessagePart.Reasoning("observed", replay = blocks), ResponseMetaInfo.Empty)
         val stored = ReasoningReplayFormat.BEDROCK.record(message, kimi)
         val streamed = ReasoningReplayFormat.BEDROCK.record(
-            flowOf(StreamFrame.ReasoningComplete(null, listOf("observed"), replay = blocks), StreamFrame.End()), kimi,
+            flowOf(StreamFrame.ReasoningComplete(null, listOf("observed"), replay = blocks), StreamFrame.End()),
+            kimi,
         ).toList().last() as StreamFrame.End
         assertEquals(stored.metaInfo, streamed.metaInfo)
         assertEquals(stored, ReasoningReplayFormat.BEDROCK.requestView(stored, kimi))

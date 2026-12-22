@@ -48,7 +48,10 @@ class AnthropicVertexLLMClientTest {
             RecordingAnthropicVertexHttpClient(),
         )
         for (stream in listOf(false, true)) {
-            val prefill = Prompt.build("prefill") { user("Hello"); assistant("Hello") }
+            val prefill = Prompt.build("prefill") {
+                user("Hello")
+                assistant("Hello")
+            }
             shouldThrow<IllegalArgumentException> {
                 client.createAnthropicRequest(prefill, emptyList(), fable, stream)
             }.message shouldContain "assistant prefill"
@@ -67,8 +70,10 @@ class AnthropicVertexLLMClientTest {
         val image = MessagePart.Attachment(AttachmentSource.Image(AttachmentContent.Binary.Bytes(byteArrayOf(1)), "png"))
         for (limit in listOf(100, 600)) {
             val profile = model.copy(contextLength = if (limit == 100) 200_000L else 1_000_000L)
-            val client = AnthropicVertexLLMClient(AnthropicVertexClientSettings(projectId, location, mapOf(profile to vertexModelVersion)),
-                RecordingAnthropicVertexHttpClient())
+            val client = AnthropicVertexLLMClient(
+                AnthropicVertexClientSettings(projectId, location, mapOf(profile to vertexModelVersion)),
+                RecordingAnthropicVertexHttpClient()
+            )
             val original = Message.User(List(limit) { image }, RequestMetaInfo.Empty)
             client.createAnthropicRequest(Prompt(listOf(original), "boundary"), emptyList(), profile, false)
             val result = Message.User(MessagePart.Tool.Result("call", "snapshot", listOf(image)), RequestMetaInfo.Empty)
@@ -79,14 +84,20 @@ class AnthropicVertexLLMClientTest {
         val large = MessagePart.Attachment(AttachmentSource.Image(AttachmentContent.Binary.Base64("A".repeat(10 * 1024 * 1024 + 4)), "png"))
         shouldThrow<ImageInputException> {
             vertexClient(RecordingAnthropicVertexHttpClient()).createAnthropicRequest(
-                Prompt(listOf(Message.User(large, RequestMetaInfo.Empty)), "large"), emptyList(), model, true)
+                Prompt(listOf(Message.User(large, RequestMetaInfo.Empty)), "large"),
+                emptyList(),
+                model,
+                true
+            )
         }
     }
 
     @Test
     fun testVertexImageDimensionFailureIsSafeToDisplay() = runTest {
-        val failure = ai.koog.http.client.KoogHttpClientException(statusCode = 400,
-            errorBody = "private detail: At least one of the image dimensions exceed max allowed size for many-image requests: 3000 pixels")
+        val failure = ai.koog.http.client.KoogHttpClientException(
+            statusCode = 400,
+            errorBody = "private detail: At least one of the image dimensions exceed max allowed size for many-image requests: 3000 pixels"
+        )
         val client = vertexClient(RecordingAnthropicVertexHttpClient(requestFailure = failure))
         val prompt = Prompt.build("image-dimensions") { user("Check image") }
         shouldThrow<ImageInputException> { client.execute(prompt, model) }.message shouldBe
@@ -99,8 +110,10 @@ class AnthropicVertexLLMClientTest {
         val client = vertexClient(RecordingAnthropicVertexHttpClient())
         shouldThrow<IllegalArgumentException> {
             client.createAnthropicRequest(
-                Prompt.build("unmapped") { user("Hello") }, emptyList(),
-                model.copy(contextLength = 100_000), false,
+                Prompt.build("unmapped") { user("Hello") },
+                emptyList(),
+                model.copy(contextLength = 100_000),
+                false,
             )
         }.message shouldContain "requires an explicit model version"
     }

@@ -120,7 +120,9 @@ public abstract class AIAgentLLMReadSessionCommon internal constructor(
 
         val resolved = executor.resolveModel(model, PromptExecutorOperation.Execute)
         val (request, definitions) = prompt.forNoToolsTurn(
-            resolved.effectiveModel, tools, config.missingToolsConversionStrategy
+            resolved.effectiveModel,
+            tools,
+            config.missingToolsConversionStrategy
         )
         val response = if (executor is ContextualPromptExecutor) {
             executor.execute(request, resolved, definitions, withoutTools = true)
@@ -128,7 +130,12 @@ public abstract class AIAgentLLMReadSessionCommon internal constructor(
             executor.execute(request, resolved, definitions)
         }
         return responseProcessor?.process(
-            executor, request, resolved.effectiveModel, emptyList(), response, config.serializer
+            executor,
+            request,
+            resolved.effectiveModel,
+            emptyList(),
+            response,
+            config.serializer
         ) ?: response
     }
 
@@ -294,7 +301,8 @@ internal fun Prompt.forNoToolsTurn(
     tools: List<ToolDescriptor>,
     conversion: MissingToolsConversionStrategy,
 ): Pair<Prompt, List<ToolDescriptor>> {
-    val retainDefinitions = model.provider == LLMProvider.OpenAI && model.supports(LLMCapability.ToolChoice) &&
+    val retainDefinitions = model.provider == LLMProvider.OpenAI &&
+        model.supports(LLMCapability.ToolChoice) &&
         model.usesOpenAIResponses(params)
     val definitions = if (retainDefinitions) tools else emptyList()
     val raw = params.additionalProperties?.minus("tool_choice")

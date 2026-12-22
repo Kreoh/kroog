@@ -75,7 +75,8 @@ public sealed class BedrockModelFamilies(
 }
 
 internal fun String.isBedrockFable52(): Boolean =
-    this == "us.anthropic.claude-fable-5-2" || this == "global.anthropic.claude-fable-5-2" ||
+    this == "us.anthropic.claude-fable-5-2" ||
+        this == "global.anthropic.claude-fable-5-2" ||
         this == "anthropic.claude-fable-5-2"
 
 internal fun validateFable52Turn(toolChoice: LLMParams.ToolChoice?, assistantPrefill: Boolean) {

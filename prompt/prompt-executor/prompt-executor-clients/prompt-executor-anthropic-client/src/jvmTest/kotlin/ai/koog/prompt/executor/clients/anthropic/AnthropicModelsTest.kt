@@ -2,9 +2,9 @@ package ai.koog.prompt.executor.clients.anthropic
 
 import ai.koog.prompt.dsl.prompt
 import ai.koog.prompt.executor.clients.anthropic.models.AnthropicEffort
+import ai.koog.prompt.executor.clients.anthropic.models.AnthropicMessageRequest
 import ai.koog.prompt.executor.clients.anthropic.models.AnthropicThinking
 import ai.koog.prompt.executor.clients.anthropic.models.AnthropicThinkingDisplay
-import ai.koog.prompt.executor.clients.anthropic.models.AnthropicMessageRequest
 import ai.koog.prompt.executor.clients.list
 import ai.koog.prompt.llm.LLMCapability
 import ai.koog.prompt.llm.LLMProvider
@@ -164,16 +164,28 @@ class AnthropicModelsTest {
             assertFalse(model.supports(LLMCapability.ToolChoice))
             assertFalse(model.supports(LLMCapability.Temperature))
             listOf(false, true).forEach { stream ->
-                val body = Json.parseToJsonElement(client.createAnthropicRequest(
-                    prompt = prompt(model.id, params = AnthropicParams(
-                        temperature = 0.7, topP = 0.8.takeUnless { stream }, topK = 10.takeUnless { stream },
-                        thinking = AnthropicThinking.Adaptive(AnthropicThinkingDisplay.SUMMARIZED, AnthropicEffort.HIGH),
-                        additionalProperties = mapOf(
-                            "temperature" to JsonPrimitive(0.9), "top_p" to JsonPrimitive(0.9),
-                            "top_k" to JsonPrimitive(12), "custom" to JsonPrimitive(true),
-                        ),
-                    )) { user("Hello") }, tools = emptyList(), model = model, stream = stream,
-                )).jsonObject
+                val body = Json.parseToJsonElement(
+                    client.createAnthropicRequest(
+                        prompt = prompt(
+                            model.id,
+                            params = AnthropicParams(
+                                temperature = 0.7,
+                                topP = 0.8.takeUnless { stream },
+                                topK = 10.takeUnless { stream },
+                                thinking = AnthropicThinking.Adaptive(AnthropicThinkingDisplay.SUMMARIZED, AnthropicEffort.HIGH),
+                                additionalProperties = mapOf(
+                                    "temperature" to JsonPrimitive(0.9),
+                                    "top_p" to JsonPrimitive(0.9),
+                                    "top_k" to JsonPrimitive(12),
+                                    "custom" to JsonPrimitive(true),
+                                ),
+                            )
+                        ) { user("Hello") },
+                        tools = emptyList(),
+                        model = model,
+                        stream = stream,
+                    )
+                ).jsonObject
                 listOf("temperature", "top_p", "top_k").forEach { assertFalse(it in body) }
                 assertEquals(JsonPrimitive(model.id), body["model"])
                 assertEquals(JsonPrimitive(true), body["custom"])
@@ -193,16 +205,28 @@ class AnthropicModelsTest {
                 AnthropicParams(thinking = AnthropicThinking.Enabled(1024)),
                 AnthropicParams(toolChoice = LLMParams.ToolChoice.Required),
                 AnthropicParams(toolChoice = LLMParams.ToolChoice.Named("lookup")),
-                AnthropicParams(additionalProperties = mapOf("thinking" to buildJsonObject {
-                    put("type", JsonPrimitive("disabled"))
-                })),
-                AnthropicParams(additionalProperties = mapOf("thinking" to buildJsonObject {
-                    put("type", JsonPrimitive("adaptive"))
-                    put("budget_tokens", JsonPrimitive(1024))
-                })),
-                AnthropicParams(additionalProperties = mapOf("tool_choice" to buildJsonObject {
-                    put("type", JsonPrimitive("any"))
-                })),
+                AnthropicParams(
+                    additionalProperties = mapOf(
+                        "thinking" to buildJsonObject {
+                            put("type", JsonPrimitive("disabled"))
+                        }
+                    )
+                ),
+                AnthropicParams(
+                    additionalProperties = mapOf(
+                        "thinking" to buildJsonObject {
+                            put("type", JsonPrimitive("adaptive"))
+                            put("budget_tokens", JsonPrimitive(1024))
+                        }
+                    )
+                ),
+                AnthropicParams(
+                    additionalProperties = mapOf(
+                        "tool_choice" to buildJsonObject {
+                            put("type", JsonPrimitive("any"))
+                        }
+                    )
+                ),
             )
             invalid.forEach { params ->
                 assertFailsWith<IllegalArgumentException> {
@@ -210,12 +234,25 @@ class AnthropicModelsTest {
                 }
             }
             assertFailsWith<IllegalArgumentException> {
-                client.createAnthropicRequest(prompt("prefill") { user("Hello"); assistant("The answer is") }, emptyList(), model, false)
+                client.createAnthropicRequest(
+                    prompt("prefill") {
+                        user("Hello")
+                        assistant("The answer is")
+                    },
+                    emptyList(),
+                    model,
+                    false
+                )
             }
             listOf(LLMParams.ToolChoice.Auto, LLMParams.ToolChoice.None).forEach { choice ->
-                client.createAnthropicRequest(prompt("valid", params = AnthropicParams(toolChoice = choice)) {
-                    user("Hello")
-                }, emptyList(), model, false)
+                client.createAnthropicRequest(
+                    prompt("valid", params = AnthropicParams(toolChoice = choice)) {
+                        user("Hello")
+                    },
+                    emptyList(),
+                    model,
+                    false
+                )
             }
         }
     }
@@ -225,24 +262,46 @@ class AnthropicModelsTest {
         val client = AnthropicLLMClient(apiKey = "unused")
         listOf("display", "budget_tokens", "block_binding").forEach { key ->
             assertFailsWith<IllegalArgumentException> {
-                client.createAnthropicRequest(prompt("invalid-between-tools", params = AnthropicParams(
-                    additionalProperties = mapOf("thinking" to buildJsonObject {
-                        put("type", JsonPrimitive("between_tools"))
-                        put(key, JsonPrimitive("unsupported"))
-                    }),
-                )) { user("Hello") }, emptyList(), AnthropicModels.Sonnet_5_5, false)
+                client.createAnthropicRequest(
+                    prompt(
+                        "invalid-between-tools",
+                        params = AnthropicParams(
+                            additionalProperties = mapOf(
+                                "thinking" to buildJsonObject {
+                                    put("type", JsonPrimitive("between_tools"))
+                                    put(key, JsonPrimitive("unsupported"))
+                                }
+                            ),
+                        )
+                    ) { user("Hello") },
+                    emptyList(),
+                    AnthropicModels.Sonnet_5_5,
+                    false
+                )
             }
         }
         listOf("low", "medium", "high", "xhigh", "max").forEach { effort ->
-            val params = AnthropicParams(additionalProperties = mapOf(
-                "thinking" to buildJsonObject { put("type", JsonPrimitive("between_tools")) },
-                "output_config" to buildJsonObject { put("effort", JsonPrimitive(effort)) },
-            ))
-            val request = { client.createAnthropicRequest(prompt("between-tools", params = params) {
-                user("Hello")
-            }, emptyList(), AnthropicModels.Sonnet_5_5, false) }
-            if (effort in listOf("xhigh", "max")) assertFailsWith<IllegalArgumentException> { request() }
-            else assertTrue(request().contains("between_tools"))
+            val params = AnthropicParams(
+                additionalProperties = mapOf(
+                    "thinking" to buildJsonObject { put("type", JsonPrimitive("between_tools")) },
+                    "output_config" to buildJsonObject { put("effort", JsonPrimitive(effort)) },
+                )
+            )
+            val request = {
+                client.createAnthropicRequest(
+                    prompt("between-tools", params = params) {
+                        user("Hello")
+                    },
+                    emptyList(),
+                    AnthropicModels.Sonnet_5_5,
+                    false
+                )
+            }
+            if (effort in listOf("xhigh", "max")) {
+                assertFailsWith<IllegalArgumentException> { request() }
+            } else {
+                assertTrue(request().contains("between_tools"))
+            }
         }
     }
 
