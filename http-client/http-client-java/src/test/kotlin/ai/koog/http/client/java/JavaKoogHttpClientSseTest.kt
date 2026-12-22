@@ -9,12 +9,15 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -24,6 +27,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -191,6 +195,37 @@ class JavaKoogHttpClientSseTest {
                 assertTrue(collection.isCancelled)
                 assertEquals(1L, release.count)
             } finally {
+                release.countDown()
+                collection.cancelAndJoin()
+            }
+        }
+    }
+
+    @Test
+    fun testCancelledCollectorDoesNotReceiveTheReadErrorFromClosingTheBody() = runTest {
+        withStalledBody { client, release ->
+            val streamJob = CompletableDeferred<Job>()
+            val resumeCollector = CountDownLatch(1)
+            val failure = CompletableDeferred<Throwable?>()
+            val collection = launch(Dispatchers.IO) {
+                val result = runCatching {
+                    client.stream().collect {
+                        streamJob.complete(currentCoroutineContext().job.children.single())
+                        // Blocking keeps the collector from seeing its cancellation until the stream has shut down.
+                        check(resumeCollector.await(10, TimeUnit.SECONDS))
+                    }
+                }
+                failure.complete(result.exceptionOrNull())
+            }
+            try {
+                val stream = withTimeout(5_000) { streamJob.await() }
+                collection.cancel()
+                withTimeout(5_000) { stream.join() }
+                resumeCollector.countDown()
+                assertIs<CancellationException>(withTimeout(5_000) { failure.await() })
+                assertEquals(1L, release.count)
+            } finally {
+                resumeCollector.countDown()
                 release.countDown()
                 collection.cancelAndJoin()
             }

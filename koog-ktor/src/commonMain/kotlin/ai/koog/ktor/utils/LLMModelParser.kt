@@ -265,6 +265,7 @@ private val ANTHROPIC_MODELS_MAP = mapOf(
     "opus_4_6" to AnthropicModels.Opus_4_6,
     "opus_4_7" to AnthropicModels.Opus_4_7,
     "opus_5" to AnthropicModels.Opus_5,
+    "opus_5_6" to AnthropicModels.Opus_5_6,
     "haiku_4_5" to AnthropicModels.Haiku_4_5,
     "sonnet_4" to AnthropicModels.Sonnet_4,
     "sonnet_4_5" to AnthropicModels.Sonnet_4_5,

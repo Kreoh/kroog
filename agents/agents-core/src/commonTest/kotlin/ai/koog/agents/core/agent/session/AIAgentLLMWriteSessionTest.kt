@@ -2,6 +2,7 @@ package ai.koog.agents.core.agent.session
 
 import ai.koog.agents.core.CalculatorChatExecutor.testClock
 import ai.koog.agents.core.agent.config.AIAgentConfig
+import ai.koog.agents.core.dsl.extension.HistoryCompressionStrategy
 import ai.koog.agents.core.dsl.extension.TestLLMExecutor
 import ai.koog.agents.core.environment.AIAgentEnvironment
 import ai.koog.agents.core.environment.ReceivedToolResult
@@ -17,10 +18,13 @@ import ai.koog.agents.core.tools.annotations.LLMDescription
 import ai.koog.agents.testing.tools.getMockExecutor
 import ai.koog.prompt.Prompt
 import ai.koog.prompt.dsl.prompt
+import ai.koog.prompt.executor.clients.anthropic.AnthropicModels
 import ai.koog.prompt.executor.clients.openai.OpenAIChatParams
 import ai.koog.prompt.executor.clients.openai.OpenAIModels
 import ai.koog.prompt.executor.model.PromptExecutor
 import ai.koog.prompt.executor.ollama.client.OllamaModels
+import ai.koog.prompt.llm.LLMCapability
+import ai.koog.prompt.llm.LLMProvider
 import ai.koog.prompt.llm.LLModel
 import ai.koog.prompt.message.Message
 import ai.koog.prompt.message.MessagePart
@@ -34,13 +38,16 @@ import ai.koog.serialization.kotlinx.toKoogJSONObject
 import ai.koog.serialization.typeToken
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(InternalAgentToolsApi::class)
@@ -240,6 +247,244 @@ class AIAgentLLMWriteSessionTest {
         val (chat, chatTools) = requests.last()
         assertTrue(chatTools.isEmpty())
         assertTrue(chat.messages.flatMap { it.parts }.none { it is MessagePart.Tool })
+    }
+
+    private fun bedrockModel(id: String) =
+        LLModel(LLMProvider.Bedrock, id, listOf(LLMCapability.Completion, LLMCapability.Tools))
+
+    @Test
+    fun testWithoutToolsPreservesClaudeHistoryAndRestoresChoiceOnNextTurn() = runTest {
+        val models = listOf(
+            AnthropicModels.Opus_5_6,
+            AnthropicModels.Sonnet_4_6,
+            AnthropicModels.Fable_5.copy(id = "claude-fable-5@20260701"),
+            bedrockModel("anthropic.claude-opus-5-6"),
+            bedrockModel("us.anthropic.claude-opus-5-6"),
+            bedrockModel("global.anthropic.claude-sonnet-4-6"),
+        )
+        val params = LLMParams(
+            toolChoice = LLMParams.ToolChoice.Auto,
+            additionalProperties = mapOf("tool_choice" to JsonPrimitive("raw"), "custom" to JsonPrimitive("kept")),
+        )
+        for (model in models) {
+            val requests = mutableListOf<Pair<Prompt, List<ToolDescriptor>>>()
+            val executor = TestLLMExecutor { prompt, tools -> requests.add(prompt to tools) }
+            val history = createConversationPrompt().withParams(params)
+            val session = createSession(executor, prompt = history, model = model)
+
+            session.requestLLMWithoutTools()
+            session.requestLLM()
+
+            val (disabled, definitions) = requests.first()
+            val (enabled, nextDefinitions) = requests.last()
+            assertEquals(listOf("test-tool", "custom-tool"), definitions.map { it.name }, model.id)
+            assertEquals(history.messages, disabled.messages, model.id)
+            assertEquals(LLMParams.ToolChoice.None, disabled.params.toolChoice, model.id)
+            assertEquals(mapOf("custom" to JsonPrimitive("kept")), disabled.params.additionalProperties, model.id)
+            assertEquals(definitions, nextDefinitions, model.id)
+            assertEquals(history.messages, enabled.messages.dropLast(1), model.id)
+            assertEquals(params, enabled.params, model.id)
+        }
+    }
+
+    @Test
+    fun testWithoutToolsOmitsDefinitionsWhenToolCallsCannotBeDenied() = runTest {
+        val tools = listOf(TestTool(), CustomTool())
+        val claude = AnthropicModels.Opus_5_6
+        val cases = listOf(
+            bedrockModel("us.amazon.nova-pro-v1:0") to tools,
+            bedrockModel("us.meta.llama3-3-70b-instruct-v1:0") to tools,
+            claude.copy(provider = LLMProvider.OpenRouter, id = "anthropic/claude-opus-5") to tools,
+            OllamaModels.Meta.LLAMA_3_2 to tools,
+            claude.copy(capabilities = listOf(LLMCapability.Completion)) to tools,
+            claude to emptyList(),
+        )
+        for ((model, registered) in cases) {
+            val requests = mutableListOf<Pair<Prompt, List<ToolDescriptor>>>()
+            val executor = TestLLMExecutor { prompt, definitions -> requests.add(prompt to definitions) }
+            createSession(executor, tools = registered, model = model).requestLLMWithoutTools()
+
+            val (sent, definitions) = requests.single()
+            assertTrue(definitions.isEmpty(), model.id)
+            assertNull(sent.params.toolChoice, model.id)
+            assertTrue(sent.messages.flatMap { it.parts }.none { it is MessagePart.Tool }, model.id)
+        }
+    }
+
+    private val thinking = MessagePart.Reasoning(content = listOf("Private thinking"), encrypted = "signature")
+
+    private fun toolCall(id: String, tool: String = "test-tool") = MessagePart.Tool.Call(id, tool, """{"input":"$id"}""")
+    private fun toolResult(id: String, tool: String = "test-tool") = MessagePart.Tool.Result(id, tool, "Result $id")
+
+    private fun assistantTurn(vararg parts: MessagePart.ResponsePart) =
+        Message.Assistant(parts.toList(), ResponseMetaInfo.create(testClock))
+
+    private fun userTurn(vararg parts: MessagePart.RequestPart) =
+        Message.User(parts.toList(), RequestMetaInfo.create(testClock))
+
+    private fun historyOf(vararg messages: Message) = prompt("history") { }.withMessages { messages.toList() }
+
+    @Test
+    fun testWithoutToolsKeepsClaudeDefinitionsAndReasoningForPairedToolCalls() = runTest {
+        val histories = listOf(
+            historyOf(userMessage("Start"), assistantTurn(thinking, toolCall("a")), userTurn(toolResult("a"))),
+            // Parallel results arrive in any order, in one user message or in several consecutive ones.
+            historyOf(
+                userMessage("Start"),
+                assistantTurn(thinking, toolCall("a"), toolCall("b", "custom-tool")),
+                assistantTurn(),
+                systemMessage("Instructions"),
+                userTurn(toolResult("b", "custom-tool")),
+                userTurn(toolResult("a"), MessagePart.Text("Continue")),
+                userMessage("Finish"),
+            ),
+        )
+        for (history in histories) {
+            val requests = mutableListOf<Pair<Prompt, List<ToolDescriptor>>>()
+            val executor = TestLLMExecutor { prompt, tools -> requests.add(prompt to tools) }
+            createSession(executor, prompt = history, model = AnthropicModels.Opus_5_6).requestLLMWithoutTools()
+
+            val (sent, definitions) = requests.single()
+            assertEquals(listOf("test-tool", "custom-tool"), definitions.map { it.name })
+            assertEquals(history.messages, sent.messages)
+            assertEquals(LLMParams.ToolChoice.None, sent.params.toolChoice)
+        }
+    }
+
+    @Test
+    fun testWithoutToolsSendsUnpairedClaudeToolMessagesAsTextWithoutReasoning() = runTest {
+        val start = userMessage("Start")
+        val histories = mapOf(
+            "result without a call" to
+                historyOf(userTurn(toolResult("a")), assistantTurn(thinking, MessagePart.Text("Done"))),
+            "trailing call" to historyOf(start, assistantTurn(thinking, toolCall("a"))),
+            "call answered by text" to historyOf(start, assistantTurn(thinking, toolCall("a")), userMessage("Stop")),
+            "text ahead of the result" to
+                historyOf(start, assistantTurn(thinking, toolCall("a")), userMessage("Wait"), userTurn(toolResult("a"))),
+            "one of two calls answered" to
+                historyOf(start, assistantTurn(thinking, toolCall("a"), toolCall("b")), userTurn(toolResult("a"))),
+            "result repeated" to
+                historyOf(start, assistantTurn(thinking, toolCall("a")), userTurn(toolResult("a"), toolResult("a"))),
+            "call followed by another assistant message" to historyOf(
+                start,
+                assistantTurn(thinking, toolCall("a")),
+                assistantTurn(toolCall("b")),
+                userTurn(toolResult("a"), toolResult("b")),
+            ),
+        )
+        val models = listOf(AnthropicModels.Opus_5_6, bedrockModel("us.anthropic.claude-opus-5-6"))
+        for (model in models) {
+            for ((case, history) in histories) {
+                val requests = mutableListOf<Pair<Prompt, List<ToolDescriptor>>>()
+                val executor = TestLLMExecutor { prompt, tools -> requests.add(prompt to tools) }
+                val session = createSession(executor, prompt = history, model = model)
+                session.requestLLMWithoutTools()
+
+                val (sent, definitions) = requests.single()
+                val parts = sent.messages.flatMap { it.parts }
+                assertTrue(definitions.isEmpty(), case)
+                assertNull(sent.params.toolChoice, case)
+                assertTrue(parts.none { it is MessagePart.Tool || it is MessagePart.Reasoning }, case)
+                assertTrue(parts.any { it is MessagePart.Text && "\"a\"" in it.text }, case)
+                assertEquals(history.messages, session.prompt.messages.dropLast(1), case)
+            }
+        }
+    }
+
+    @Test
+    fun testWithoutToolsKeepsReasoningOfOtherProvidersWithUnpairedToolMessages() = runTest {
+        val requests = mutableListOf<Pair<Prompt, List<ToolDescriptor>>>()
+        val executor = TestLLMExecutor { prompt, tools -> requests.add(prompt to tools) }
+        val history = historyOf(userTurn(toolResult("a")), assistantTurn(thinking, MessagePart.Text("Done")))
+        for (model in listOf(OpenAIModels.Chat.GPT6_2Astra, OllamaModels.Meta.LLAMA_3_2)) {
+            createSession(executor, prompt = history, model = model).requestLLMWithoutTools()
+        }
+
+        val (astra, llama) = requests
+        assertEquals(history.messages, astra.first.messages)
+        assertEquals(2, astra.second.size)
+        assertEquals(history.messages.last(), llama.first.messages.last())
+        assertTrue(llama.second.isEmpty())
+    }
+
+    @Serializable
+    private data class Verdict(val value: String)
+
+    @Test
+    fun testStructuredClaudeRequestsLeaveOutReasoningFromTurnsWithTools() = runTest {
+        val plain = historyOf(userMessage("Start"), assistantTurn(thinking, MessagePart.Text("Done")), userMessage("Judge"))
+        val toolTurn = historyOf(userMessage("Start"), assistantTurn(thinking, toolCall("a")), userTurn(toolResult("a")))
+        val tools = listOf<Tool<*, *>>(TestTool(), CustomTool())
+        val claude = AnthropicModels.Opus_5_6
+        val cases = listOf(
+            Triple(claude, tools, toolTurn) to false,
+            Triple(claude, tools, plain) to false,
+            Triple(claude, emptyList<Tool<*, *>>(), toolTurn) to false,
+            Triple(claude, emptyList<Tool<*, *>>(), plain) to true,
+            Triple(bedrockModel("us.anthropic.claude-opus-5-6"), tools, toolTurn) to false,
+            Triple(OpenAIModels.Chat.GPT6_2Astra, tools, toolTurn) to true,
+        )
+        for ((case, keepsReasoning) in cases) {
+            val (model, registered, history) = case
+            val requests = mutableListOf<Pair<Prompt, List<ToolDescriptor>>>()
+            val executor = TestLLMExecutor { prompt, definitions -> requests.add(prompt to definitions) }
+            val session = createSession(executor, tools = registered, prompt = history, model = model)
+            session.requestLLMStructured(Verdict.serializer())
+
+            val (sent, definitions) = requests.single()
+            val parts = sent.messages.flatMap { it.parts }
+            assertTrue(definitions.isEmpty(), model.id)
+            assertTrue(parts.none { it is MessagePart.Tool }, model.id)
+            assertEquals(keepsReasoning, parts.any { it is MessagePart.Reasoning }, model.id)
+            assertTrue(session.prompt.messages.any { message -> message.parts.any { it is MessagePart.Reasoning } }, model.id)
+        }
+    }
+
+    @Test
+    fun testCompressionOfClaudeHistoryCutBetweenToolCallAndResult() = runTest {
+        val requests = mutableListOf<Pair<Prompt, List<ToolDescriptor>>>()
+        val executor = TestLLMExecutor { prompt, tools -> requests.add(prompt to tools) }
+        val history = historyOf(
+            systemMessage("Instructions"),
+            userMessage("Start"),
+            assistantTurn(thinking, toolCall("a")),
+            userTurn(toolResult("a")),
+            assistantTurn(thinking, MessagePart.Text("Done")),
+        )
+        val session = createSession(executor, prompt = history, model = AnthropicModels.Opus_5_6)
+        session.replaceHistoryWithTLDR(HistoryCompressionStrategy.FromLastNMessages(2))
+
+        val (sent, definitions) = requests.single()
+        assertTrue(definitions.isEmpty())
+        val sentParts = sent.messages.flatMap { it.parts }
+        assertTrue(sentParts.none { it is MessagePart.Tool || it is MessagePart.Reasoning })
+        assertTrue(sentParts.any { it is MessagePart.Text && "Result a" in it.text })
+        assertEquals(
+            history.messages.take(2) + assistantMessage("TLDR #1: Summary of conversation history"),
+            session.prompt.messages,
+        )
+    }
+
+    @Test
+    fun testEmptySummaryFailsCompressionAndKeepsPrompt() = runTest {
+        val strategies = listOf(
+            HistoryCompressionStrategy.WholeHistory,
+            HistoryCompressionStrategy.WholeHistoryMultipleSystemMessages,
+            HistoryCompressionStrategy.FromLastNMessages(3),
+            HistoryCompressionStrategy.FromTimestamp(testClock.now()),
+        ).map { it to 1 } + (HistoryCompressionStrategy.Chunked(4) to 2)
+        for ((strategy, emptyResponse) in strategies) {
+            val executor = TestLLMExecutor(summary = { if (it == emptyResponse) " \n" else "Partial summary" })
+            // A trailing call is dropped from the summary request, so this also covers putting it back.
+            val history = createConversationPrompt().withMessages { it + assistantTurn(toolCall("call_3")) }
+            val session = createSession(executor, prompt = history, model = AnthropicModels.Opus_5_6)
+
+            val failure = assertFailsWith<IllegalStateException> { session.replaceHistoryWithTLDR(strategy) }
+
+            assertContains(failure.message.orEmpty(), "History compression returned an empty text summary (finishReason=")
+            assertEquals(emptyResponse, executor.tldrCount)
+            assertEquals(history, session.prompt)
+        }
     }
 
     @Test

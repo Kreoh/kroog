@@ -1,3 +1,30 @@
+# Kroog 1.4.0-kroog.2
+
+Based on Koog 1.4.0. Stable modules use `1.4.0-kroog.2` and beta modules use `1.4.0-beta-kroog.2`.
+
+## Models
+
+- Add Claude Opus 5.6 as `AnthropicModels.Opus_5_6` on Anthropic Messages and Vertex AI, and as `BedrockModels.AnthropicClaude56Opus` on Bedrock Runtime through InvokeModel and Converse. It has a 1,000,000-token context and 128,000 output tokens. Adaptive thinking is always on, with low, medium (default), high, xhigh and max effort. The clients reject forced tool choice and assistant prefill before sending a request, and omit sampling controls. Anthropic Messages, Vertex AI and Bedrock Converse requests also reject manual thinking settings; Bedrock InvokeModel does not send them. Bedrock Mantle support is not established. See the [Anthropic client guide](prompt/prompt-executor/prompt-executor-clients/prompt-executor-anthropic-client/Module.md#claude-opus-56) and the [Bedrock client guide](prompt/prompt-executor/prompt-executor-clients/prompt-executor-bedrock-client/Module.md).
+- Register Opus 5.6 in `ModelCatalogue` for the direct, Vertex and both Bedrock Anthropic routes, and resolve `anthropic.opus_5_6` in `koog-ktor`. Its reasoning is replayed only to Opus 5.6 deployments.
+- Bedrock errors for Fable 5.2 request restrictions now name the requested model ID.
+
+## Prompt caching
+
+- `requestLLMWithoutTools` keeps the tool definitions for Claude on Anthropic, Vertex AI and Bedrock and denies calls with the `none` tool choice, so the cached tools and system prompt stay valid. Anthropic documents that a changed tool choice invalidates cached messages. Live requests with `none` on Bedrock still read them; the direct Anthropic API was not measured, and the Vertex AI global endpoint can miss the cache on any turn. Tool calls and results for registered tools stay in their native form. If the history contains a tool call without its result, or a result without its call, the request to Claude omits the definitions, sends the tool messages as text and leaves out reasoning. Other providers behave as before.
+- Bedrock Converse accepts `ToolChoice.None` for Claude and sends it in the additional model request fields. Other Bedrock families still reject it on Converse.
+- Requests to Claude also place an automatic five-minute cache marker at the end of the system prompt. Tools and system instructions therefore stay cached when the message history is rewritten, for example by history compression. The latest message keeps priority when few markers remain, and explicit system markers take precedence. Direct callers of `PromptCachePolicy.requestView` opt in to the system marker through the overload with `automaticSystemBreakpoint`. The existing overloads still mark only the latest message.
+- The Anthropic client omits the `none` tool choice from requests which have no tools.
+- Spring AI chat clients honour `ToolChoice.None` by omitting the tool callbacks and describing past tool calls and results as text, because Spring AI's portable options cannot deny calls.
+
+## Fixes
+
+- Cancelling a server-sent event stream from the Java HTTP client always ends in cancellation. The read error caused by closing the connection could previously reach the collector as a streaming failure.
+- Bedrock InvokeModel requests to Claude include the required `type` on system prompt blocks. Requests with a system prompt no longer fail with `system.0.type: Field required`.
+- Assistant messages without content, which a model can return when it ends a turn silently, are left out of later requests instead of being rejected by the provider. Stored history keeps them.
+- Structured requests to Claude leave out reasoning from turns with tools. These requests carry no tool definitions, and Opus 5.6 and Fable 5.2 reject the reasoning without them.
+- Bedrock InvokeModel responses from Claude report cache reads and writes, and count cached tokens as input. Previously only the uncached remainder was reported.
+- Every history compression strategy which requests a TL;DR (`WholeHistory`, `WholeHistoryMultipleSystemMessages`, `FromLastNMessages`, `FromTimestamp` and `Chunked`) fails when the summary has no text and restores the original prompt after any failure or cancellation. Previously an empty summary replaced the history. The `Tiered` error also reports the finish reason and output-token count.
+
 # Kroog 1.4.0-kroog.1
 
 Based on Koog 1.4.0. Stable modules use `1.4.0-kroog.1` and beta modules use `1.4.0-beta-kroog.1`. The base follows the incorporated upstream release and resets the Kroog revision to 1. These notes do not announce Maven Central publication. See the [Koog 1.4.0 alignment audit](docs/upstream/koog-1.4.0-alignment.md).

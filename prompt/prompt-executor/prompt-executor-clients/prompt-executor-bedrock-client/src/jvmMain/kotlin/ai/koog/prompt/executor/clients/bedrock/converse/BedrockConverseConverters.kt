@@ -11,11 +11,11 @@ import ai.koog.prompt.executor.clients.bedrock.BedrockCacheControl
 import ai.koog.prompt.executor.clients.bedrock.BedrockGuardrailsSettings
 import ai.koog.prompt.executor.clients.bedrock.BedrockModelFamilies
 import ai.koog.prompt.executor.clients.bedrock.BedrockModels
-import ai.koog.prompt.executor.clients.bedrock.isBedrockFable52
 import ai.koog.prompt.executor.clients.bedrock.knownBedrockFamily
 import ai.koog.prompt.executor.clients.bedrock.modelfamilies.BedrockToolSerialization
+import ai.koog.prompt.executor.clients.bedrock.requiresBedrockAdaptiveThinking
 import ai.koog.prompt.executor.clients.bedrock.util.JsonDocumentConverters
-import ai.koog.prompt.executor.clients.bedrock.validateFable52Turn
+import ai.koog.prompt.executor.clients.bedrock.validateAdaptiveThinkingTurn
 import ai.koog.prompt.llm.LLMCapability
 import ai.koog.prompt.llm.LLModel
 import ai.koog.prompt.message.AttachmentContent
@@ -180,8 +180,10 @@ internal object BedrockConverseConverters {
             PromptCachePolicy.requestView(
                 prompt = if (family == BedrockModelFamilies.AnthropicClaude) prompt.withClaudeToolIds(maxLength = 64) else prompt,
                 leadingBreakpoints = toolBreakpoints,
+                trailingBreakpoints = emptyList(),
                 // GPT-6 uses implicit caching on Converse.
                 automaticBreakpoint = BedrockModels.openAiGpt6Profile(model.id) == null,
+                automaticSystemBreakpoint = family == BedrockModelFamilies.AnthropicClaude,
                 metadata = { it.toPromptCacheMetadata() },
             )
         }
@@ -212,9 +214,13 @@ internal object BedrockConverseConverters {
         if (family == BedrockModelFamilies.AnthropicClaude) {
             validateClaudeImages(messages, model)
         }
-        if (model.id.isBedrockFable52()) {
-            validateFable52Turn(params.toolChoice, messages.lastOrNull()?.role == ConversationRole.Assistant)
+        if (model.id.requiresBedrockAdaptiveThinking()) {
+            validateAdaptiveThinkingTurn(model.id, params.toolChoice, messages.lastOrNull()?.role == ConversationRole.Assistant)
         }
+        // The SDK has no "none" tool choice. Claude accepts its native field next to the tool configuration.
+        val deniesClaudeTools = family == BedrockModelFamilies.AnthropicClaude &&
+            tools.isNotEmpty() &&
+            params.toolChoice == LLMParams.ToolChoice.None
         val outputConfig = params.schema?.let { schema ->
             require(schema is LLMParams.Schema.JSON) {
                 "Bedrock Converse only supports JSON schemas for structured output"
@@ -240,7 +246,7 @@ internal object BedrockConverseConverters {
                     ?.takeIf { model.supports(LLMCapability.Temperature) }
                     ?.toFloat()
             },
-            additionalModelRequestFields = params.toAdditionalModelRequestFields(model),
+            additionalModelRequestFields = params.toAdditionalModelRequestFields(model, deniesClaudeTools),
             outputConfig = outputConfig,
             performanceConfig = params.performanceConfig,
             promptVariables = params.promptVariables,
@@ -255,8 +261,10 @@ internal object BedrockConverseConverters {
                                 }
                             )
 
-                        is LLMParams.ToolChoice.None ->
-                            throw IllegalArgumentException("Bedrock Converse API doesn't support 'none' tool choice.")
+                        is LLMParams.ToolChoice.None -> {
+                            require(deniesClaudeTools) { "Bedrock Converse API doesn't support 'none' tool choice." }
+                            null
+                        }
 
                         is LLMParams.ToolChoice.Auto ->
                             BedrockToolChoice.Auto(
@@ -825,25 +833,30 @@ internal object BedrockConverseConverters {
         }
     }
 
-    private fun BedrockConverseParams.toAdditionalModelRequestFields(model: LLModel): Document? {
-        val fields = if (schema != null && BedrockModels.isGpt62OrLater(model.id)) {
+    private fun BedrockConverseParams.toAdditionalModelRequestFields(model: LLModel, denyTools: Boolean): Document? {
+        val modelFields = if (schema != null && BedrockModels.isGpt62OrLater(model.id)) {
             val properties = additionalProperties.orEmpty()
             val text = properties["text"]?.jsonObject.orEmpty()
             val format = text["format"]?.jsonObject.orEmpty()
             val strictFormat = JsonObject(format + ("strict" to JsonPrimitive(true)))
             properties + ("text" to JsonObject(text + ("format" to strictFormat)))
-        } else if (model.id.isBedrockFable52()) {
+        } else if (model.id.requiresBedrockAdaptiveThinking()) {
             val rawThinking = additionalProperties?.get("thinking")?.jsonObject
             require(rawThinking == null || (rawThinking["type"]?.jsonPrimitive?.content == "adaptive" && "budget_tokens" !in rawThinking)) {
-                "Claude Fable 5.2 requires adaptive thinking and rejects manual thinking budgets."
+                "${model.id} requires adaptive thinking and rejects manual thinking budgets."
             }
             val rawChoice = additionalProperties?.get("tool_choice")?.jsonObject
             require(rawChoice == null || rawChoice["type"]?.jsonPrimitive?.content in setOf("auto", "none")) {
-                "Claude Fable 5.2 rejects forced tool choice."
+                "${model.id} rejects forced tool choice."
             }
             additionalProperties?.filterKeys { it !in setOf("temperature", "top_p", "top_k") }?.takeIf { it.isNotEmpty() }
         } else {
             additionalProperties
+        }
+        val fields = if (denyTools) {
+            modelFields.orEmpty() + ("tool_choice" to buildJsonObject { put("type", "none") })
+        } else {
+            modelFields
         }
         val thinkingConfig = thinking
             ?: return fields?.let { JsonDocumentConverters.convertToDocument(JsonObject(it)) }

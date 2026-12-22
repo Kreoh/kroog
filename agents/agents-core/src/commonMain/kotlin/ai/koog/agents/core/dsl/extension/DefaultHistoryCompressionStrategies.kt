@@ -7,6 +7,7 @@ import ai.koog.prompt.message.Message
 import ai.koog.prompt.message.MessagePart
 import ai.koog.prompt.params.LLMParams
 import ai.koog.prompt.tokenizer.PromptTokenizer
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.collections.chunked
 import kotlin.time.Instant
 
@@ -156,8 +157,7 @@ private suspend fun compressTieredHistory(
             user { summariseForContinuation(summaryParams?.maxTokens) }
         }
         val summary = llmSession.requestLLMWithoutTools()
-        val text = summary.textContent().removeHandoverFrame()
-        check(text.isNotBlank()) { "History compression returned an empty text summary" }
+        val text = summary.requireSummaryText()
         val portableSummary = Message.Assistant(
             content = HANDOVER_FRAME + text,
             metaInfo = summary.metaInfo,
@@ -178,6 +178,33 @@ private suspend fun compressTieredHistory(
         llmSession.prompt = initialPrompt
         throw cause
     }
+}
+
+/** Runs [block] and puts the current prompt back if it fails or is cancelled. */
+internal inline fun <T> AIAgentLLMWriteSession.restorePromptOnFailure(block: () -> T): T {
+    val original = prompt
+    return try {
+        block()
+    } catch (cause: Throwable) {
+        prompt = original
+        throw cause
+    }
+}
+
+/** Returns the summary text, or fails when there is none, because the summary is about to replace the history. */
+internal fun Message.Assistant.requireSummaryText(): String {
+    val text = textContent().removeHandoverFrame()
+    check(text.isNotBlank()) {
+        buildString {
+            append("History compression returned an empty text summary (")
+            append("finishReason=$finishReason, outputTokens=${metaInfo.outputTokensCount}")
+            for (key in listOf("responseStatus", "incompleteReason")) {
+                (metaInfo.metadata?.get(key) as? JsonPrimitive)?.let { append(", $key=${it.content}") }
+            }
+            append(')')
+        }
+    }
+    return text
 }
 
 internal fun String.removeHandoverFrame(): String {
@@ -276,27 +303,29 @@ public object WholeCompressionStrategyWithMultipleSystemMessages : HistoryCompre
         llmSession: AIAgentLLMWriteSession,
         memoryMessages: List<Message>
     ) {
-        val compressedMessages = mutableListOf<Message>()
+        llmSession.restorePromptOnFailure {
+            val compressedMessages = mutableListOf<Message>()
 
-        // Split the messages into blocks by system messages
-        val messageBlocks = splitHistoryBySystemMessages(llmSession.prompt.messages)
+            // Split the messages into blocks by system messages
+            val messageBlocks = splitHistoryBySystemMessages(llmSession.prompt.messages)
 
-        messageBlocks.mapIndexed { index, messageBlock ->
-            llmSession.prompt = llmSession.prompt.withMessages { messageBlock }
+            messageBlocks.mapIndexed { index, messageBlock ->
+                llmSession.prompt = llmSession.prompt.withMessages { messageBlock }
 
-            // Compress the current block of messages
-            val tldrMessageBlock = compressPromptIntoTLDR(llmSession)
+                // Compress the current block of messages
+                val tldrMessageBlock = compressPromptIntoTLDR(llmSession)
 
-            // Compos the messages for the current block
-            val compressedMessageBlock = composeMessageHistory(
-                originalMessages = messageBlock,
-                tldrMessages = tldrMessageBlock,
-                // Add memories only to the first block
-                memoryMessages = if (index == 0) memoryMessages else emptyList(),
-            )
-            compressedMessages.addAll(compressedMessageBlock)
+                // Compos the messages for the current block
+                val compressedMessageBlock = composeMessageHistory(
+                    originalMessages = messageBlock,
+                    tldrMessages = tldrMessageBlock,
+                    // Add memories only to the first block
+                    memoryMessages = if (index == 0) memoryMessages else emptyList(),
+                )
+                compressedMessages.addAll(compressedMessageBlock)
+            }
+            llmSession.prompt = llmSession.prompt.withMessages { compressedMessages }
         }
-        llmSession.prompt = llmSession.prompt.withMessages { compressedMessages }
     }
 }
 
@@ -323,15 +352,17 @@ public data class FromLastNMessagesHistoryCompressionStrategy(val n: Int) : Hist
         llmSession: AIAgentLLMWriteSession,
         memoryMessages: List<Message>
     ) {
-        val originalMessages = llmSession.prompt.messages
-        llmSession.leaveLastNMessages(n)
-        val tldrMessages = compressPromptIntoTLDR(llmSession)
-        val compressedMessages = composeMessageHistory(
-            originalMessages,
-            tldrMessages,
-            memoryMessages,
-        )
-        llmSession.prompt = llmSession.prompt.withMessages { compressedMessages }
+        llmSession.restorePromptOnFailure {
+            val originalMessages = llmSession.prompt.messages
+            llmSession.leaveLastNMessages(n)
+            val tldrMessages = compressPromptIntoTLDR(llmSession)
+            val compressedMessages = composeMessageHistory(
+                originalMessages,
+                tldrMessages,
+                memoryMessages,
+            )
+            llmSession.prompt = llmSession.prompt.withMessages { compressedMessages }
+        }
     }
 }
 
@@ -358,15 +389,17 @@ public data class FromTimestampHistoryCompressionStrategy(val timestamp: Instant
         llmSession: AIAgentLLMWriteSession,
         memoryMessages: List<Message>
     ) {
-        val originalMessages = llmSession.prompt.messages
-        llmSession.leaveMessagesFromTimestamp(timestamp)
-        val tldrMessages = compressPromptIntoTLDR(llmSession)
-        val compressedMessages = composeMessageHistory(
-            originalMessages,
-            tldrMessages,
-            memoryMessages,
-        )
-        llmSession.prompt = llmSession.prompt.withMessages { compressedMessages }
+        llmSession.restorePromptOnFailure {
+            val originalMessages = llmSession.prompt.messages
+            llmSession.leaveMessagesFromTimestamp(timestamp)
+            val tldrMessages = compressPromptIntoTLDR(llmSession)
+            val compressedMessages = composeMessageHistory(
+                originalMessages,
+                tldrMessages,
+                memoryMessages,
+            )
+            llmSession.prompt = llmSession.prompt.withMessages { compressedMessages }
+        }
     }
 }
 
@@ -391,19 +424,21 @@ public data class ChunkedHistoryCompressionStrategy(val chunkSize: Int) : Histor
         llmSession: AIAgentLLMWriteSession,
         memoryMessages: List<Message>
     ) {
-        val originalMessages = llmSession.prompt.messages
-        val tldrMessageChunks = llmSession.prompt.messages.chunked(chunkSize).flatMap { messageChunk ->
-            llmSession.prompt = llmSession.prompt.withMessages { messageChunk }
+        llmSession.restorePromptOnFailure {
+            val originalMessages = llmSession.prompt.messages
+            val tldrMessageChunks = llmSession.prompt.messages.chunked(chunkSize).flatMap { messageChunk ->
+                llmSession.prompt = llmSession.prompt.withMessages { messageChunk }
 
-            compressPromptIntoTLDR(llmSession)
+                compressPromptIntoTLDR(llmSession)
+            }
+
+            val compressedMessages = composeMessageHistory(
+                originalMessages,
+                tldrMessageChunks,
+                memoryMessages
+            )
+
+            llmSession.prompt = llmSession.prompt.withMessages { compressedMessages }
         }
-
-        val compressedMessages = composeMessageHistory(
-            originalMessages,
-            tldrMessageChunks,
-            memoryMessages
-        )
-
-        llmSession.prompt = llmSession.prompt.withMessages { compressedMessages }
     }
 }

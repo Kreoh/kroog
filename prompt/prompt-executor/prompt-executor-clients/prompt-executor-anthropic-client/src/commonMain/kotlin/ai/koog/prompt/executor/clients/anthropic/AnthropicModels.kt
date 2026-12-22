@@ -13,6 +13,7 @@ import ai.koog.prompt.executor.clients.anthropic.AnthropicModels.Opus_4_7
 import ai.koog.prompt.executor.clients.anthropic.AnthropicModels.Opus_4_8
 import ai.koog.prompt.executor.clients.anthropic.AnthropicModels.Opus_5
 import ai.koog.prompt.executor.clients.anthropic.AnthropicModels.Opus_5_5
+import ai.koog.prompt.executor.clients.anthropic.AnthropicModels.Opus_5_6
 import ai.koog.prompt.executor.clients.anthropic.AnthropicModels.Sonnet_4
 import ai.koog.prompt.executor.clients.anthropic.AnthropicModels.Sonnet_4_5
 import ai.koog.prompt.executor.clients.anthropic.AnthropicModels.Sonnet_4_6
@@ -44,6 +45,7 @@ import kotlin.jvm.JvmField
  * | [Opus_4_7]   | Moderately fast | $5-$25       | Text, Image, Tools, Document | Text, Tools |
  * | [Opus_4_8]   | Moderately fast | $5-$25       | Text, Image, Tools, Document | Text, Tools |
  * | [Opus_5]     | Moderately fast | $5-$25       | Text, Image, Tools, Document | Text, Tools |
+ * | [Opus_5_6]   | Moderate        | $4-$20       | Text, Image, Tools, Document | Text, Tools |
  */
 public object AnthropicModels : LLModelDefinitions {
     /**
@@ -471,6 +473,17 @@ public object AnthropicModels : LLModelDefinitions {
     )
 
     /**
+     * Claude Opus 5.6 has the same context window, output limit and capabilities as [Opus_5_5].
+     * Uses adaptive thinking and rejects forced tool choice, assistant prefill and custom sampling.
+     * Thinking is always on, with low, medium (default), high, xhigh and max effort.
+     * Its reasoning can be replayed only to Opus 5.6 itself.
+     *
+     * @see <a href="https://platform.claude.com/docs/en/models/opus-5-6/overview">Model page</a>
+     */
+    @JvmField
+    public val Opus_5_6: LLModel = Opus_5_5.copy(id = "claude-opus-5-6")
+
+    /**
      * Claude Sonnet 5.5 supports a 1,000,000-token context and 128,000 output tokens.
      * Uses adaptive thinking and rejects forced tool choice, assistant prefill and custom sampling.
      * Default effort is high. Use raw thinking type `between_tools` to disable up-front thinking.
@@ -502,6 +515,7 @@ public object AnthropicModels : LLModelDefinitions {
         Opus_4_8,
         Opus_5,
         Opus_5_5,
+        Opus_5_6,
         Sonnet_5_5,
         Haiku_4_5
     )
@@ -537,5 +551,6 @@ internal val DEFAULT_ANTHROPIC_MODEL_VERSIONS_MAP: Map<LLModel, String> = mapOf(
     Opus_4_8 to "claude-opus-4-8",
     Opus_5 to "claude-opus-5",
     Opus_5_5 to "claude-opus-5-5",
+    Opus_5_6 to "claude-opus-5-6",
     Sonnet_5_5 to "claude-sonnet-5-5",
 )

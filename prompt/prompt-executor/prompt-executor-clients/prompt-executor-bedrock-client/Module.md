@@ -271,6 +271,12 @@ stream.collect { token ->
 }
 ```
 
+### Prompt Caching
+
+Claude requests on both APIs place automatic five-minute cache markers on the latest user or assistant content and at the end of the system prompt. The system marker keeps the prefix cached when the message history is rewritten. It is omitted when the system prompt already has an explicit marker, a one-hour marker follows it, or the four-marker limit leaves no room.
+
+On Converse, `LLMParams.ToolChoice.None` is supported for Claude and rejected for other model families. The client keeps the tool definitions and sends Claude's native `tool_choice` in the additional model request fields.
+
 ### Converse-Only Models
 
 Kimi, MiniMax, GPT-OSS, and Gemma 3 models require the Converse API:
@@ -426,6 +432,16 @@ See the main project README for contribution guidelines.
 This module is part of the Koog project and follows the same license terms.
 
 ## Latest model additions
+
+Claude Opus 5.6 uses `BedrockModels.AnthropicClaude56Opus` with `global.anthropic.claude-opus-5-6` on Bedrock Runtime,
+through InvokeModel or Converse. For US routing, use `model.copy(id = "us.anthropic.claude-opus-5-6")`. Mantle support is
+not established. The client rejects forced tool choice and assistant prefill before sending the request, and omits custom
+sampling. Converse also rejects disabled thinking and thinking budgets. InvokeModel does not send thinking or effort settings
+from `additionalProperties`, so the model uses its defaults there. Bedrock rejects replayed reasoning if the system prompt,
+tools or earlier messages have changed since the model produced it. To disable tools for one turn, keep the definitions and
+set `LLMParams.ToolChoice.None`; `requestLLMWithoutTools` does this for Claude. Bedrock requires 30-day data retention for this model unless the account
+qualifies for zero data retention. When output cannot match a schema, Bedrock returns an error instead of a finish reason.
+[Bedrock guide](https://platform.claude.com/docs/en/build-with-claude/claude-on-amazon-bedrock-legacy)
 
 Claude Opus 5.5 and Sonnet 5.5 use global inference profiles by default. GPT-6 Astra uses
 `us.openai.gpt-6-astra` through `BedrockLLMClient` configured with `BedrockAPIMethod.Converse`.

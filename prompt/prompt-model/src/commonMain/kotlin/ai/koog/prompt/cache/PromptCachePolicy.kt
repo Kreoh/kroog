@@ -43,48 +43,74 @@ public object PromptCachePolicy {
         trailingBreakpoints: List<PromptCacheTtl>,
         automaticBreakpoint: Boolean = true,
         metadata: (CacheControl) -> PromptCacheControl? = ::defaultMetadata,
+    ): Prompt = requestView(
+        prompt = prompt,
+        leadingBreakpoints = leadingBreakpoints,
+        trailingBreakpoints = trailingBreakpoints,
+        automaticBreakpoint = automaticBreakpoint,
+        automaticSystemBreakpoint = false,
+        metadata = metadata,
+    )
+
+    /**
+     * Builds a request view which can also add an automatic five-minute breakpoint to the system instructions.
+     *
+     * Set [automaticSystemBreakpoint] to `true` to mark the last eligible system part, so that tools and system
+     * instructions stay reusable after the message history is rewritten. The rolling breakpoint takes priority when
+     * capacity is limited. The system breakpoint is omitted when a system part already has a cacheable marker, or when
+     * a one-hour marker follows the system instructions. It has no effect when [automaticBreakpoint] is `false`.
+     */
+    public fun requestView(
+        prompt: Prompt,
+        leadingBreakpoints: List<PromptCacheTtl>,
+        trailingBreakpoints: List<PromptCacheTtl>,
+        automaticBreakpoint: Boolean,
+        automaticSystemBreakpoint: Boolean,
+        metadata: (CacheControl) -> PromptCacheControl?,
     ): Prompt {
-        val wireOrderedMessages = prompt.messages.filterIsInstance<Message.System>() +
-            prompt.messages.filterNot { it is Message.System }
-        val messageBreakpoints = wireOrderedMessages.flatMap { message ->
-            message.parts.flatMap { part ->
-                part.providerWireParts().mapNotNull { wirePart ->
-                    if (wirePart.isProviderEmittableBreakpoint()) {
-                        wirePart.cacheControl?.let(metadata)?.takeIf(PromptCacheControl::cacheable)?.ttl
-                    } else {
-                        null
-                    }
-                }
-            }
-        }
-        val breakpoints = leadingBreakpoints + messageBreakpoints + trailingBreakpoints
+        val (systemMessages, conversation) = prompt.messages.partition { it is Message.System }
+        val systemBreakpoints = systemMessages.breakpoints(metadata)
+        val laterBreakpoints = conversation.breakpoints(metadata) + trailingBreakpoints
+        val breakpoints = leadingBreakpoints + systemBreakpoints + laterBreakpoints
         validate(breakpoints)
 
-        if (!automaticBreakpoint || breakpoints.size >= MAX_BREAKPOINTS) return prompt
+        if (!automaticBreakpoint) return prompt
+        val capacity = MAX_BREAKPOINTS - breakpoints.size
 
-        val location = prompt.messages.indices.reversed().firstNotNullOfOrNull { messageIndex ->
-            val message = prompt.messages[messageIndex]
-            if (message !is Message.User && message !is Message.Assistant) return@firstNotNullOfOrNull null
-            val partIndex = message.parts.indices.reversed().firstOrNull { message.parts[it].isAutomaticCandidate() }
-                ?: return@firstNotNullOfOrNull null
-            messageIndex to partIndex
-        } ?: return prompt
-
-        val (messageIndex, partIndex) = location
-        val target = prompt.messages[messageIndex].parts[partIndex]
-        val existing = target.cacheControl?.let(metadata)
-        if (existing?.cacheable == true) return prompt
-
-        if (PromptCacheTtl.OneHour in trailingBreakpoints) return prompt
-        validate(breakpoints.dropLast(trailingBreakpoints.size) + PromptCacheTtl.FiveMinutes + trailingBreakpoints)
+        val rolling = prompt.lastCandidate { it is Message.User || it is Message.Assistant }?.takeIf { (message, part) ->
+            val existing = prompt.messages[message].parts[part].cacheControl?.let(metadata)
+            existing?.cacheable != true && PromptCacheTtl.OneHour !in trailingBreakpoints
+        }
+        val system = prompt.lastCandidate { it is Message.System }?.takeIf {
+            automaticSystemBreakpoint && systemBreakpoints.isEmpty() && PromptCacheTtl.OneHour !in laterBreakpoints
+        }
+        val targets = listOfNotNull(rolling, system).take(capacity)
+        if (targets.isEmpty()) return prompt
 
         val messages = prompt.messages.toMutableList()
-        messages[messageIndex] = messages[messageIndex].withPartCacheControl(
-            partIndex,
-            PromptCacheControl(cacheable = true, ttl = PromptCacheTtl.FiveMinutes),
-        )
+        targets.forEach { (message, part) ->
+            messages[message] = messages[message].withPartCacheControl(
+                part,
+                PromptCacheControl(cacheable = true, ttl = PromptCacheTtl.FiveMinutes),
+            )
+        }
         return prompt.copy(messages = messages)
     }
+
+    private fun List<Message>.breakpoints(metadata: (CacheControl) -> PromptCacheControl?): List<PromptCacheTtl> =
+        flatMap(Message::parts)
+            .flatMap { it.providerWireParts() }
+            .filter { it.isProviderEmittableBreakpoint() }
+            .mapNotNull { it.cacheControl?.let(metadata)?.takeIf(PromptCacheControl::cacheable)?.ttl }
+
+    /** Returns the message and part index of the last part which can carry an automatic breakpoint. */
+    private fun Prompt.lastCandidate(accepts: (Message) -> Boolean): Pair<Int, Int>? =
+        messages.indices.reversed().firstNotNullOfOrNull { messageIndex ->
+            messages[messageIndex].takeIf(accepts)?.parts
+                ?.indexOfLast { it.isProviderEmittableBreakpoint() }
+                ?.takeIf { it >= 0 }
+                ?.let { messageIndex to it }
+        }
 
     /** Validates the provider wire-order constraints without constructing a request. */
     public fun validate(breakpoints: List<PromptCacheTtl>) {
@@ -124,8 +150,6 @@ public object PromptCachePolicy {
         is MessagePart.HostedExecution,
         is MessagePart.GeneratedFile -> false
     }
-
-    private fun MessagePart.isAutomaticCandidate(): Boolean = isProviderEmittableBreakpoint()
 
     @Suppress("UNCHECKED_CAST")
     private fun Message.withPartCacheControl(index: Int, cacheControl: CacheControl): Message {

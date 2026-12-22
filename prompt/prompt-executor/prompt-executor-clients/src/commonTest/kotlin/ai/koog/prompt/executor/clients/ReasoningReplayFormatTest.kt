@@ -32,13 +32,20 @@ internal class ReasoningReplayFormatTest {
     }
 
     @Test
+    fun testAssistantMessageWithoutPartsIsNotReplayed() {
+        val empty = Message.Assistant(emptyList(), ResponseMetaInfo.Empty)
+        for (format in ReasoningReplayFormat.entries) assertNull(format.requestView(empty, claude), format.name)
+    }
+
+    @Test
     fun testObservedNativeBedrockReasoningOnExactOrigin() = runTest {
         val kimi = LLModel(LLMProvider.Bedrock, "moonshot.kimi-k2-thinking", emptyList())
         val blocks = listOf(MessagePart.ReasoningReplay.Signed("observed", "signature"))
         val message = Message.Assistant(MessagePart.Reasoning("observed", replay = blocks), ResponseMetaInfo.Empty)
         val stored = ReasoningReplayFormat.BEDROCK.record(message, kimi)
         val streamed = ReasoningReplayFormat.BEDROCK.record(
-            flowOf(StreamFrame.ReasoningComplete(null, listOf("observed"), replay = blocks), StreamFrame.End()), kimi,
+            flowOf(StreamFrame.ReasoningComplete(null, listOf("observed"), replay = blocks), StreamFrame.End()),
+            kimi,
         ).toList().last() as StreamFrame.End
         assertEquals(stored.metaInfo, streamed.metaInfo)
         assertEquals(stored, ReasoningReplayFormat.BEDROCK.requestView(stored, kimi))
@@ -56,6 +63,21 @@ internal class ReasoningReplayFormatTest {
         assertEquals(vertexTurn, ReasoningReplayFormat.BEDROCK.requestView(vertexTurn, bedrock))
         assertEquals(bedrockTurn, ReasoningReplayFormat.ANTHROPIC.requestView(bedrockTurn, claude))
         assertNull(ReasoningReplayFormat.BEDROCK.requestView(vertexTurn, bedrock.copy(id = "anthropic.claude-opus-5-5")))
+    }
+
+    @Test
+    fun testOpus56ReasoningIsReadableOnlyByOpus56Deployments() {
+        val thought = MessagePart.Reasoning("thought", replay = listOf(MessagePart.ReasoningReplay.Signed("thought", "sig")))
+        val direct = claude.copy(id = "claude-opus-5-6")
+        val deployment = claude.copy(id = "global.anthropic.claude-opus-5-6")
+        val directTurn = ReasoningReplayFormat.ANTHROPIC.record(Message.Assistant(thought, ResponseMetaInfo.Empty), direct)
+        val bedrockTurn = ReasoningReplayFormat.BEDROCK.record(Message.Assistant(thought, ResponseMetaInfo.Empty), deployment)
+        assertEquals(directTurn, ReasoningReplayFormat.BEDROCK.requestView(directTurn, deployment))
+        assertEquals(bedrockTurn, ReasoningReplayFormat.ANTHROPIC.requestView(bedrockTurn, direct))
+        for (other in listOf("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2")) {
+            assertNull(ReasoningReplayFormat.ANTHROPIC.requestView(directTurn, claude.copy(id = other)), other)
+            assertNull(ReasoningReplayFormat.BEDROCK.requestView(bedrockTurn, claude.copy(id = "global.anthropic.$other")), other)
+        }
     }
 
     @Test

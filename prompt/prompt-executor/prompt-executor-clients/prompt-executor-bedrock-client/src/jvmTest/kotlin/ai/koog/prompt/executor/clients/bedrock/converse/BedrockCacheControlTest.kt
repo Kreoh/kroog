@@ -34,10 +34,14 @@ class BedrockCacheControlTest {
         )
         for (model in models.flatMap { listOf(it, it.copy(id = it.id.replaceFirst("us.", "global."))) }) {
             val request = BedrockConverseConverters.createConverseRequest(
-                Prompt.build("astra-cache") { user("Hello") },
+                Prompt.build("astra-cache") {
+                    system("Instructions")
+                    user("Hello")
+                },
                 model,
                 emptyList(),
             )
+            assertIs<SystemContentBlock.Text>(requireNotNull(request.system).single())
             assertEquals(1, requireNotNull(request.messages).single().content.size)
             assertIs<ContentBlock.Text>(requireNotNull(request.messages).single().content.single())
         }
@@ -62,11 +66,38 @@ class BedrockCacheControlTest {
     }
 
     @Test
-    fun testSystemWithoutCacheControl() {
-        val prompt = Prompt.build("test") { system("Hello.") }
-        val system = converseRequest(prompt).system!!
-        assertEquals(1, system.size)
+    fun testSystemWithoutCacheControlGetsAutomaticFiveMinuteBreakpoint() {
+        val prompt = Prompt.build("test") {
+            system("Instructions")
+            user("Hello")
+        }
+        val request = BedrockConverseConverters.createConverseRequest(prompt, model, emptyList())
+        val system = request.system!!
+        assertEquals(2, system.size)
         assertIs<SystemContentBlock.Text>(system[0])
+        assertEquals(CacheTtl.FiveMinutes, assertIs<SystemContentBlock.CachePoint>(system[1]).value.ttl)
+        assertIs<ContentBlock.CachePoint>(request.messages!!.single().content.last())
+    }
+
+    @Test
+    fun testOtherFamiliesKeepRollingBreakpointOnly() {
+        val prompt = Prompt.build("test") {
+            system("Instructions")
+            user("Hello")
+        }
+        val models = listOf(
+            BedrockModels.AmazonNovaPro,
+            BedrockModels.MetaLlama3_3_70BInstruct,
+            BedrockModels.MoonshotKimiK2Thinking,
+            BedrockModels.MiniMaxM2_5,
+            BedrockModels.OpenAIGptOss120B,
+            BedrockModels.GoogleGemma3_27BIt,
+        )
+        for (model in models) {
+            val request = BedrockConverseConverters.createConverseRequest(prompt, model, emptyList())
+            assertIs<SystemContentBlock.Text>(request.system!!.single(), model.id)
+            assertIs<ContentBlock.CachePoint>(request.messages!!.single().content.last(), model.id)
+        }
     }
 
     @Test

@@ -10,6 +10,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.isActive
@@ -249,6 +250,8 @@ public class JavaKoogHttpClient internal constructor(
             } catch (e: KoogHttpClientException) {
                 close(e)
             } catch (e: Exception) {
+                // Closing the body on cancellation makes a blocked read fail. That is not a streaming error.
+                ensureActive()
                 close(
                     KoogHttpClientException(
                         clientName = clientName,

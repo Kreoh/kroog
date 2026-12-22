@@ -74,15 +74,17 @@ public sealed class BedrockModelFamilies(
     public data object OpenAI : BedrockModelFamilies("bedrock.openai", "AWS Bedrock (OpenAI)")
 }
 
-internal fun String.isBedrockFable52(): Boolean =
-    this == "us.anthropic.claude-fable-5-2" || this == "global.anthropic.claude-fable-5-2" ||
-        this == "anthropic.claude-fable-5-2"
+private val adaptiveThinkingOnlyModels = setOf("anthropic.claude-fable-5-2", "anthropic.claude-opus-5-6")
 
-internal fun validateFable52Turn(toolChoice: LLMParams.ToolChoice?, assistantPrefill: Boolean) {
+/** Whether requests to this Claude deployment are checked for always-on adaptive thinking and its related restrictions. */
+internal fun String.requiresBedrockAdaptiveThinking(): Boolean =
+    removePrefix("us.").removePrefix("global.") in adaptiveThinkingOnlyModels
+
+internal fun validateAdaptiveThinkingTurn(modelId: String, toolChoice: LLMParams.ToolChoice?, assistantPrefill: Boolean) {
     require(toolChoice == null || toolChoice == LLMParams.ToolChoice.Auto || toolChoice == LLMParams.ToolChoice.None) {
-        "Claude Fable 5.2 rejects forced tool choice."
+        "$modelId rejects forced tool choice."
     }
-    require(!assistantPrefill) { "Claude Fable 5.2 rejects assistant prefill." }
+    require(!assistantPrefill) { "$modelId rejects assistant prefill." }
 }
 
 internal fun String.knownBedrockFamily(): BedrockModelFamilies? {

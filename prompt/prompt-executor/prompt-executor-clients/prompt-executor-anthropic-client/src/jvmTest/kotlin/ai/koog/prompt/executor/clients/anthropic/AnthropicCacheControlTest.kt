@@ -96,17 +96,22 @@ class AnthropicCacheControlTest {
     }
 
     @Test
-    fun testSystemMessageWithoutCacheControlHasNoCacheControlInJson() {
+    fun testSystemMessageWithoutCacheControlGetsAutomaticFiveMinuteCacheControlInJson() {
         val prompt = Prompt.build("test") {
             system("You are a helpful assistant.")
+            user("Hello")
         }
         val requestJson = client.createAnthropicRequest(prompt, emptyList(), model, false)
         val request = json.parseToJsonElement(requestJson).jsonObject
 
         val system = request["system"]?.jsonArray
         assertNotNull(system)
-        val systemMsg = system[0].jsonObject
-        assertNull(systemMsg["cache_control"])
+        val cacheControl = system[0].jsonObject["cache_control"]?.jsonObject
+        assertNotNull(cacheControl)
+        assertEquals("ephemeral", cacheControl["type"]?.jsonPrimitive?.content)
+        assertNull(cacheControl["ttl"])
+        val content = request.getValue("messages").jsonArray.single().jsonObject.getValue("content").jsonArray
+        assertNotNull(content.single().jsonObject["cache_control"])
     }
 
     // --- User messages ---

@@ -29,8 +29,16 @@ class LatestModelCatalogueIntegrationTest {
         ).forEach {
             assertProfile(it, it.id, ProviderApi.OPENAI_RESPONSES)
         }
-        listOf(AnthropicModels.Opus_5_5, AnthropicModels.Sonnet_5_5, AnthropicModels.Fable_5_2).forEach {
+        listOf(
+            AnthropicModels.Opus_5_5,
+            AnthropicModels.Opus_5_6,
+            AnthropicModels.Sonnet_5_5,
+            AnthropicModels.Fable_5_2,
+        ).forEach {
             assertProfile(it, it.id, ProviderApi.VERTEX_ANTHROPIC_MESSAGES)
+        }
+        listOf(AnthropicModels.Opus_5_6, AnthropicModels.Fable_5_2).forEach {
+            assertProfile(it, it.id, ProviderApi.ANTHROPIC_MESSAGES)
         }
         listOf(
             GoogleModels.Gemini3_8Flash,
@@ -52,6 +60,7 @@ class LatestModelCatalogueIntegrationTest {
     fun testBedrockDeploymentDefinitionsHaveMatchingSemanticRouteProfiles() {
         assertProfile(BedrockModels.AnthropicClaudeFable5_2, "claude-fable-5-2", ProviderApi.BEDROCK_CONVERSE)
         assertProfile(BedrockModels.AnthropicClaude55Opus, "claude-opus-5-5", ProviderApi.BEDROCK_CONVERSE)
+        assertProfile(BedrockModels.AnthropicClaude56Opus, "claude-opus-5-6", ProviderApi.BEDROCK_CONVERSE)
         assertProfile(BedrockModels.AnthropicClaude55Sonnet, "claude-sonnet-5-5", ProviderApi.BEDROCK_CONVERSE)
         assertProfile(BedrockModels.OpenAIGpt6_2Astra, "gpt-6.2-astra", ProviderApi.BEDROCK_CONVERSE)
         assertProfile(BedrockModels.OpenAIGpt6_2Sol, "gpt-6.2-sol", ProviderApi.BEDROCK_CONVERSE)

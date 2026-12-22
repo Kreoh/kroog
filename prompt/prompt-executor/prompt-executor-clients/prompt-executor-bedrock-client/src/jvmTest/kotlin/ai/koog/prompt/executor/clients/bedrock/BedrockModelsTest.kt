@@ -23,15 +23,18 @@ class BedrockModelsTest {
             BedrockModels.GoogleGemma4E2B,
             BedrockModels.Embeddings.AmazonNova2MultimodalEmbeddings,
         )
-        assertEquals(listOf(
-            "global.anthropic.claude-opus-5-5",
-            "global.anthropic.claude-sonnet-5-5",
-            "us.openai.gpt-6-astra",
-            "google.gemma-4-31b",
-            "google.gemma-4-26b-a4b",
-            "google.gemma-4-e2b",
-            "amazon.nova-2-multimodal-embeddings-v1:0",
-        ), models.map { it.id })
+        assertEquals(
+            listOf(
+                "global.anthropic.claude-opus-5-5",
+                "global.anthropic.claude-sonnet-5-5",
+                "us.openai.gpt-6-astra",
+                "google.gemma-4-31b",
+                "google.gemma-4-26b-a4b",
+                "google.gemma-4-e2b",
+                "amazon.nova-2-multimodal-embeddings-v1:0",
+            ),
+            models.map { it.id }
+        )
         models.forEach { model ->
             assertSame(LLMProvider.Bedrock, model.provider)
             assertSame(model, BedrockModels.models.single { it.id == model.id })
@@ -45,7 +48,6 @@ class BedrockModelsTest {
         }
         assertEquals(listOf(LLMCapability.Embed), models.last().capabilities)
     }
-
 
     @Test
     fun `BedrockModels models should have Bedrock provider`() {
@@ -83,6 +85,20 @@ class BedrockModelsTest {
         assertEquals(128_000, model.maxOutputTokens)
         assertTrue(model.supports(LLMCapability.Vision.Image))
         assertTrue(model.supports(LLMCapability.Tools))
+    }
+
+    @Test
+    fun testClaudeOpus56UsesGlobalProfileWithDirectModelCapabilities() {
+        val model = BedrockModels.AnthropicClaude56Opus
+
+        assertEquals(LLMProvider.Bedrock, model.provider)
+        assertEquals("global.anthropic.claude-opus-5-6", model.id)
+        assertEquals(AnthropicModels.Opus_5_6.capabilities, model.capabilities)
+        assertEquals(1_000_000, model.contextLength)
+        assertEquals(128_000, model.maxOutputTokens)
+        assertFalse(model.supports(LLMCapability.ToolChoice))
+        assertFalse(model.supports(LLMCapability.Temperature))
+        assertSame(model, BedrockModels.models.single { it.id == model.id })
     }
 
     @Test
@@ -169,5 +185,4 @@ class BedrockModelsTest {
         )
         assertEquals(null, model.maxOutputTokens)
     }
-
 }

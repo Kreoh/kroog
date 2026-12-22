@@ -142,7 +142,7 @@ public abstract class AIAgentLLMWriteSessionCommon internal constructor(
     }
 
     /**
-     * Sends a request without tool usage and appends all received responses to the prompt.
+     * Sends a request with tool calls disabled and appends all received responses to the prompt.
      */
     @JvmSynthetic
     public suspend fun requestLLMWithoutTools(): Message.Assistant {

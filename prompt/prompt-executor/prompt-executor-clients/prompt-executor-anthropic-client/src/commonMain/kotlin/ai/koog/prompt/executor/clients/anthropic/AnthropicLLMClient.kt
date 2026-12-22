@@ -1,18 +1,17 @@
 package ai.koog.prompt.executor.clients.anthropic
 
-import ai.koog.prompt.executor.clients.ReasoningReplayFormat
 import ai.koog.agents.core.tools.ToolDescriptor
 import ai.koog.agents.core.tools.ToolParameterType
 import ai.koog.agents.core.tools.annotations.InternalAgentToolsApi
 import ai.koog.http.client.KoogHttpClient
 import ai.koog.prompt.Prompt
-import ai.koog.prompt.executor.clients.ImageInputException
 import ai.koog.prompt.cache.PromptCachePolicy
 import ai.koog.prompt.dsl.ModerationResult
 import ai.koog.prompt.executor.clients.ConnectionTimeoutConfig
+import ai.koog.prompt.executor.clients.ImageInputException
 import ai.koog.prompt.executor.clients.LLMClient
 import ai.koog.prompt.executor.clients.LLMClientException
-import ai.koog.prompt.executor.clients.anthropic.models.AnthropicCacheControl as AnthropicCacheControlBlock
+import ai.koog.prompt.executor.clients.ReasoningReplayFormat
 import ai.koog.prompt.executor.clients.anthropic.models.AnthropicContent
 import ai.koog.prompt.executor.clients.anthropic.models.AnthropicEffort
 import ai.koog.prompt.executor.clients.anthropic.models.AnthropicMessage
@@ -56,7 +55,6 @@ import ai.koog.prompt.streaming.buildStreamFrameFlow
 import ai.koog.prompt.streaming.requireEndFrame
 import ai.koog.utils.time.KoogClock
 import io.github.oshai.kotlinlogging.KotlinLogging
-import kotlin.jvm.JvmOverloads
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.Json
@@ -72,6 +70,8 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import kotlin.jvm.JvmOverloads
+import ai.koog.prompt.executor.clients.anthropic.models.AnthropicCacheControl as AnthropicCacheControlBlock
 
 /**
  * Represents the settings for configuring an Anthropic client, including model mapping, base URL, and API version.
@@ -484,6 +484,8 @@ public open class AnthropicLLMClient @JvmOverloads constructor(
             prompt = prompt.withClaudeToolIds(),
             leadingBreakpoints = toolBreakpoints,
             trailingBreakpoints = rootBreakpoints,
+            automaticBreakpoint = true,
+            automaticSystemBreakpoint = true,
             metadata = { it.toPromptCacheMetadata() },
         )
         val systemMessage = mutableListOf<SystemAnthropicMessage>()
@@ -553,7 +555,8 @@ public open class AnthropicLLMClient @JvmOverloads constructor(
 
     private fun requestException(error: Exception): Exception {
         if (requestDialect is AnthropicRequestDialect.Vertex &&
-            error is ai.koog.http.client.KoogHttpClientException && error.statusCode == 400
+            error is ai.koog.http.client.KoogHttpClientException &&
+            error.statusCode == 400
         ) {
             val limit = Regex("""image dimensions exceed max allowed size(?: for many-image requests)?: (\d{1,5}) pixels""")
                 .find(error.errorBody.orEmpty())?.groupValues?.get(1)
@@ -601,7 +604,10 @@ public open class AnthropicLLMClient @JvmOverloads constructor(
 
         val toolChoice = when (val toolChoice = anthropicParams.toolChoice) {
             LLMParams.ToolChoice.Auto -> AnthropicToolChoice.Auto
-            LLMParams.ToolChoice.None -> AnthropicToolChoice.None
+            // There is nothing to deny without tools, for example when a response processor reuses a no-tools prompt.
+            LLMParams.ToolChoice.None -> AnthropicToolChoice.None.takeIf {
+                tools.isNotEmpty() || !anthropicParams.mcpServers.isNullOrEmpty()
+            }
             LLMParams.ToolChoice.Required -> AnthropicToolChoice.Any
             is LLMParams.ToolChoice.Named -> AnthropicToolChoice.Tool(name = toolChoice.name)
             null -> null
@@ -671,11 +677,14 @@ public open class AnthropicLLMClient @JvmOverloads constructor(
 
     // Validate the flattened payload so raw properties cannot bypass model restrictions.
     private fun normaliseMandatoryThinkingRequest(modelId: String, request: JsonObject): JsonObject {
-        if (modelId !in setOf("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2")) return request
+        if (modelId !in setOf("claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-5", "claude-fable-5-2")) return request
         val thinking = request["thinking"]?.jsonObject
         val thinkingType = thinking?.get("type")?.jsonPrimitive?.content
-        require(thinkingType == null || thinkingType == "adaptive" ||
-            (modelId == "claude-sonnet-5-5" && thinkingType == "between_tools")) {
+        require(
+            thinkingType == null ||
+                thinkingType == "adaptive" ||
+                (modelId == "claude-sonnet-5-5" && thinkingType == "between_tools")
+        ) {
             "$modelId requires adaptive thinking; Sonnet also supports between_tools."
         }
         require(thinking == null || "budget_tokens" !in thinking) { "$modelId rejects manual thinking budgets." }

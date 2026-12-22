@@ -6,6 +6,7 @@ import ai.koog.prompt.executor.clients.LLMClientException
 import ai.koog.prompt.message.Message
 import ai.koog.prompt.message.MessagePart
 import ai.koog.prompt.message.RequestMetaInfo
+import ai.koog.prompt.message.ResponseMetaInfo
 import ai.koog.prompt.streaming.toMessageResponse
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
@@ -25,6 +26,27 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class AnthropicReasoningReplayTest {
+    @Test
+    fun testEmptyAssistantMessageIsOmittedFromRequest() {
+        val first = Message.User("First", RequestMetaInfo.Empty)
+        val empty = Message.Assistant(emptyList(), ResponseMetaInfo.Empty)
+        val second = Message.User("Second", RequestMetaInfo.Empty)
+        val client = AnthropicLLMClient(apiKey = "unused")
+        // A trailing empty message is not a prefill, which Opus 5.6 would reject.
+        for ((messages, expected) in listOf(
+            listOf(first, empty, second) to listOf("First", "Second"),
+            listOf(first, empty) to listOf("First"),
+        )) {
+            val body = client.createAnthropicRequest(Prompt(messages, "empty-turn"), emptyList(), AnthropicModels.Opus_5_6, false)
+            val turns = Json.parseToJsonElement(body).jsonObject.getValue("messages").jsonArray.map { it.jsonObject }
+            assertEquals(List(expected.size) { "user" }, turns.map { it.getValue("role").jsonPrimitive.content })
+            assertEquals(
+                expected,
+                turns.map { it.getValue("content").jsonArray.single().jsonObject.getValue("text").jsonPrimitive.content },
+            )
+        }
+    }
+
     @Test
     fun testUsageIncludesCacheExactlyOnceInBothTransports() = runTest {
         val usages = listOf(

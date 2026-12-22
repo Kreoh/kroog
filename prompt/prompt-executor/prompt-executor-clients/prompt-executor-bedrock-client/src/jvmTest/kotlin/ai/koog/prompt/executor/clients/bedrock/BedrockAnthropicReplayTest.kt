@@ -3,15 +3,16 @@ package ai.koog.prompt.executor.clients.bedrock
 import ai.koog.http.client.KoogHttpClient
 import ai.koog.prompt.Prompt
 import ai.koog.prompt.dsl.prompt
-import ai.koog.prompt.params.LLMParams
 import ai.koog.prompt.executor.clients.ImageInputException
 import ai.koog.prompt.executor.clients.LLMClientException
+import ai.koog.prompt.executor.clients.ReasoningReplayFormat
 import ai.koog.prompt.executor.clients.anthropic.AnthropicModels
 import ai.koog.prompt.executor.clients.anthropic.AnthropicVertexClientSettings
 import ai.koog.prompt.executor.clients.anthropic.AnthropicVertexLLMClient
 import ai.koog.prompt.executor.clients.bedrock.converse.BedrockConverseConverters
 import ai.koog.prompt.executor.clients.bedrock.modelfamilies.anthropic.BedrockAnthropicClaudeSerialization
 import ai.koog.prompt.executor.clients.bedrock.util.JsonDocumentConverters
+import ai.koog.prompt.llm.LLModel
 import ai.koog.prompt.message.AttachmentContent
 import ai.koog.prompt.message.AttachmentSource
 import ai.koog.prompt.message.ClientManagedPresentationReplayException
@@ -21,6 +22,7 @@ import ai.koog.prompt.message.Message
 import ai.koog.prompt.message.MessagePart
 import ai.koog.prompt.message.RequestMetaInfo
 import ai.koog.prompt.message.ResponseMetaInfo
+import ai.koog.prompt.params.LLMParams
 import ai.koog.prompt.streaming.StreamFrame
 import ai.koog.utils.time.KoogClock
 import aws.sdk.kotlin.services.bedrockruntime.model.ContentBlock
@@ -59,10 +61,12 @@ import aws.sdk.kotlin.services.bedrockruntime.model.Message as BedrockMessage
 
 class BedrockAnthropicReplayTest {
     @Test
-    fun testFable52BedrockProfilesEnforceRequestRestrictions() {
-        for (prefix in listOf("us", "global")) {
-            val model = BedrockModels.AnthropicClaudeFable5_2.copy(id = "$prefix.anthropic.claude-fable-5-2")
-            val userPrompt = prompt("fable") { user("Hello") }
+    fun testAdaptiveThinkingProfilesEnforceRequestRestrictions() {
+        val profiles = listOf(BedrockModels.AnthropicClaudeFable5_2, BedrockModels.AnthropicClaude56Opus)
+        for (model in profiles.flatMap { profile ->
+            listOf("us", "global").map { profile.copy(id = "$it.anthropic.${profile.id.substringAfter("anthropic.")}") }
+        }) {
+            val userPrompt = prompt("restrictions") { user("Hello") }
             val prefill = prompt("prefill") {
                 user("Hello")
                 assistant("Answer:")
@@ -74,6 +78,7 @@ class BedrockAnthropicReplayTest {
             }
             for (raw in listOf(
                 """{"thinking":{"type":"disabled"}}""",
+                """{"thinking":{"type":"between_tools"}}""",
                 """{"thinking":{"type":"adaptive","budget_tokens":1024}}""",
                 """{"tool_choice":{"type":"tool","name":"lookup"}}""",
             )) {
@@ -84,10 +89,78 @@ class BedrockAnthropicReplayTest {
             }
             val fields = Json.parseToJsonElement("""{"temperature":0.9,"top_p":0.8,"top_k":10,"thinking":{"type":"adaptive"}}""").jsonObject
             val request = BedrockConverseConverters.createConverseRequest(
-                userPrompt.copy(params = LLMParams(temperature = 0.9, additionalProperties = fields)), model, emptyList(),
+                userPrompt.copy(params = LLMParams(temperature = 0.9, additionalProperties = fields)),
+                model,
+                emptyList(),
             )
             assertEquals(null, request.inferenceConfig?.temperature)
             assertEquals(mapOf("thinking" to fields.getValue("thinking")), JsonDocumentConverters.convertToJsonElement(request.additionalModelRequestFields).jsonObject)
+        }
+    }
+
+    @Test
+    fun testOpus56ReasoningReplaysAcrossDeploymentsOfTheSameModelOnly() {
+        val turn = Message.Assistant(
+            listOf(
+                MessagePart.Reasoning("thought", replay = listOf(MessagePart.ReasoningReplay.Signed("thought", "sig"))),
+                MessagePart.Text("answer"),
+            ),
+            ResponseMetaInfo.Empty,
+        )
+        val history = Prompt(
+            listOf(
+                Message.User("Hello", RequestMetaInfo.Empty),
+                ReasoningReplayFormat.ANTHROPIC.record(turn, AnthropicModels.Opus_5_6),
+                Message.User("Continue", RequestMetaInfo.Empty),
+            ),
+            "opus-replay",
+        )
+
+        fun converseReplay(model: LLModel) = BedrockConverseConverters.createConverseRequest(history, model, emptyList())
+            .messages.orEmpty()[1].content.any { it is ContentBlock.ReasoningContent }
+
+        fun invokeReplay(model: LLModel) = bedrockJson.encodeToJsonElement(
+            BedrockAnthropicClaudeSerialization.createAnthropicRequest(history, model, emptyList())
+        ).jsonObject.getValue("messages").jsonArray[1].jsonObject.getValue("content").jsonArray
+            .any { it.jsonObject.getValue("type").jsonPrimitive.content == "thinking" }
+
+        val opus56 = BedrockModels.AnthropicClaude56Opus
+        for (model in listOf(opus56, opus56.copy(id = "us.anthropic.claude-opus-5-6"))) {
+            assertTrue(converseReplay(model), model.id)
+            assertTrue(invokeReplay(model), model.id)
+        }
+        for (model in listOf(BedrockModels.AnthropicClaude55Opus, BedrockModels.AnthropicClaudeFable5_2)) {
+            assertFalse(converseReplay(model), model.id)
+            assertFalse(invokeReplay(model), model.id)
+        }
+    }
+
+    @Test
+    fun testEmptyAssistantMessageIsOmittedFromRequests() {
+        val first = Message.User("First", RequestMetaInfo.Empty)
+        val empty = Message.Assistant(emptyList(), ResponseMetaInfo.Empty)
+        val second = Message.User("Second", RequestMetaInfo.Empty)
+        val model = BedrockModels.AnthropicClaude56Opus
+        // A trailing empty message is not a prefill, which Opus 5.6 would reject.
+        for ((messages, expected) in listOf(
+            listOf(first, empty, second) to listOf("First", "Second"),
+            listOf(first, empty) to listOf("First"),
+        )) {
+            val prompt = Prompt(messages, "empty-turn")
+            val converse = BedrockConverseConverters.createConverseRequest(prompt, model, emptyList()).messages.orEmpty()
+            assertEquals(List(expected.size) { ConversationRole.User }, converse.map { it.role })
+            assertEquals(expected, converse.map { assertIs<ContentBlock.Text>(it.content.first()).value })
+
+            for (request in listOf(
+                BedrockAnthropicClaudeSerialization.createAnthropicRequest(prompt, model, emptyList()),
+                BedrockAnthropicClaudeSerialization.createAnthropicRequest(prompt, emptyList()),
+            )) {
+                val turns = bedrockJson.encodeToJsonElement(request).jsonObject.getValue("messages").jsonArray
+                val texts = turns.map {
+                    it.jsonObject.getValue("content").jsonArray.single().jsonObject.getValue("text").jsonPrimitive.content
+                }
+                assertEquals(expected, texts)
+            }
         }
     }
 
@@ -110,9 +183,12 @@ class BedrockAnthropicReplayTest {
             val converseCalls = converse.messages.orEmpty().first().content.filterIsInstance<ContentBlock.ToolUse>().map { it.value.toolUseId }
             val converseOutputs = converse.messages.orEmpty().last().content.filterIsInstance<ContentBlock.ToolResult>().map { it.value }
             val converseResults = converseOutputs.map { it.toolUseId }
-            assertEquals(results.map { it.output }, converseOutputs.map {
-                assertIs<ToolResultContentBlock.Text>(it.content.single()).value
-            })
+            assertEquals(
+                results.map { it.output },
+                converseOutputs.map {
+                    assertIs<ToolResultContentBlock.Text>(it.content.single()).value
+                }
+            )
             assertEquals(results.map { it.isError }, converseOutputs.map { it.status == ToolResultStatus.Error })
             assertEquals(3, converseCalls.distinct().size)
             assertEquals(reserved, converseCalls.last())
@@ -123,14 +199,20 @@ class BedrockAnthropicReplayTest {
                 val callBlocks = turns.first().jsonObject.getValue("content").jsonArray.map { it.jsonObject }
                 val resultBlocks = turns.last().jsonObject.getValue("content").jsonArray.map { it.jsonObject }
                 assertEquals(converseCalls, callBlocks.map { it.getValue("id").jsonPrimitive.content })
-                assertEquals(listOf("label0", "label1", "label2"), callBlocks.map {
-                    it.getValue("input").jsonObject.getValue("label").jsonPrimitive.content
-                })
+                assertEquals(
+                    listOf("label0", "label1", "label2"),
+                    callBlocks.map {
+                        it.getValue("input").jsonObject.getValue("label").jsonPrimitive.content
+                    }
+                )
                 assertEquals(results.map { it.isError.toString() }, resultBlocks.map { it.getValue("is_error").jsonPrimitive.content })
                 assertEquals(converseResults, resultBlocks.map { it.getValue("tool_use_id").jsonPrimitive.content })
-                assertEquals(results.map { it.output }, resultBlocks.map {
-                    it.getValue("content").jsonArray.single().jsonObject.getValue("text").jsonPrimitive.content
-                })
+                assertEquals(
+                    results.map { it.output },
+                    resultBlocks.map {
+                        it.getValue("content").jsonArray.single().jsonObject.getValue("text").jsonPrimitive.content
+                    }
+                )
             }
             assertEquals(ids, (prompt.messages.first() as Message.Assistant).parts.filterIsInstance<MessagePart.Tool.Call>().map { it.id })
             assertEquals(ids.reversed(), (prompt.messages.last() as Message.User).parts.filterIsInstance<MessagePart.Tool.Result>().map { it.id })
@@ -140,10 +222,13 @@ class BedrockAnthropicReplayTest {
     @Test
     fun testErrorStatusUsesKnownFamilyOrConfiguredOpaqueProfileFallback() {
         val id = "functions.lookup:0"
-        val prompt = Prompt(listOf(
-            Message.Assistant(MessagePart.Tool.Call(id, "lookup", "{}"), ResponseMetaInfo.Empty),
-            Message.User(MessagePart.Tool.Result(id, "lookup", "failed", isError = true), RequestMetaInfo.Empty),
-        ), "family")
+        val prompt = Prompt(
+            listOf(
+                Message.Assistant(MessagePart.Tool.Call(id, "lookup", "{}"), ResponseMetaInfo.Empty),
+                Message.User(MessagePart.Tool.Result(id, "lookup", "failed", isError = true), RequestMetaInfo.Empty),
+            ),
+            "family"
+        )
         fun converted(modelId: String, fallback: BedrockModelFamilies? = null): Pair<String?, ToolResultStatus?> {
             val model = bedrockModel.copy(id = modelId)
             val request = BedrockConverseConverters.createConverseRequest(prompt, model, emptyList(), fallbackModelFamily = fallback)
@@ -163,10 +248,13 @@ class BedrockAnthropicReplayTest {
 
     @Test
     fun testUnambiguousMissingToolIdIsRecoveredInRequestOnly() = runTest {
-        fun pair(callId: String?, resultId: String?, resultTool: String = "lookup") = Prompt(listOf(
-            Message.Assistant(MessagePart.Tool.Call(callId, "lookup", "{}"), ResponseMetaInfo.Empty),
-            Message.User(MessagePart.Tool.Result(resultId, resultTool, "result"), RequestMetaInfo.Empty),
-        ), "missing-ids")
+        fun pair(callId: String?, resultId: String?, resultTool: String = "lookup") = Prompt(
+            listOf(
+                Message.Assistant(MessagePart.Tool.Call(callId, "lookup", "{}"), ResponseMetaInfo.Empty),
+                Message.User(MessagePart.Tool.Result(resultId, resultTool, "result"), RequestMetaInfo.Empty),
+            ),
+            "missing-ids"
+        )
         for ((callId, resultId) in listOf(null to null, "known" to null, null to "known")) {
             val prompt = pair(callId, resultId)
             val vertex = CapturingAnthropicTransport()
@@ -203,7 +291,7 @@ class BedrockAnthropicReplayTest {
         val calls = listOf(longId, dotted).map { MessagePart.Tool.Call(it, "lookup", "{}") }
         val prompt = Prompt(listOf(Message.Assistant(calls, ResponseMetaInfo.Empty)), "converse-ids")
 
-        fun callIds(model: ai.koog.prompt.llm.LLModel) =
+        fun callIds(model: LLModel) =
             BedrockConverseConverters.createConverseRequest(prompt, model, emptyList())
                 .messages.orEmpty().single().content.filterIsInstance<ContentBlock.ToolUse>().map { it.value.toolUseId }
 
@@ -213,7 +301,8 @@ class BedrockAnthropicReplayTest {
 
     @Test
     fun testVertexParallelCallsAndResultMessageBoundariesInConverse() = runTest {
-        val transport = CapturingAnthropicTransport(response = """
+        val transport = CapturingAnthropicTransport(
+            response = """
             {
               "id":"vertex-turn","type":"message","role":"assistant","model":"fixture",
               "stop_reason":"tool_use","usage":{"input_tokens":5,"output_tokens":12},
@@ -222,7 +311,8 @@ class BedrockAnthropicReplayTest {
                 {"type":"tool_use","id":"call-right","name":"lookup","input":{"label":"right"}}
               ]
             }
-        """.trimIndent())
+            """.trimIndent()
+        )
         val source = userPrompt("parallel-replay")
         val calls = vertexClient(transport).execute(source, anthropicModel)
         val results = listOf(
@@ -239,10 +329,13 @@ class BedrockAnthropicReplayTest {
         val grouped = converse(listOf(Message.User(parts = results, metaInfo = RequestMetaInfo.Empty)))
         assertEquals(listOf(ConversationRole.User, ConversationRole.Assistant, ConversationRole.User), grouped.map { it.role })
         assertEquals(listOf("call-left", "call-right"), grouped[1].content.filterIsInstance<ContentBlock.ToolUse>().map { it.value.toolUseId })
-        assertEquals(listOf("call-left" to "A71", "call-right" to "B28"), grouped[2].content.filterIsInstance<ContentBlock.ToolResult>().map {
-            val result = it.value
-            result.toolUseId to assertIs<ToolResultContentBlock.Text>(result.content.single()).value
-        })
+        assertEquals(
+            listOf("call-left" to "A71", "call-right" to "B28"),
+            grouped[2].content.filterIsInstance<ContentBlock.ToolResult>().map {
+                val result = it.value
+                result.toolUseId to assertIs<ToolResultContentBlock.Text>(result.content.single()).value
+            }
+        )
 
         val split = converse(results.map { Message.User(part = it, metaInfo = RequestMetaInfo.Empty) })
         assertEquals(grouped, split)
@@ -252,18 +345,23 @@ class BedrockAnthropicReplayTest {
 
         fun system(text: String) = Message.System(text, RequestMetaInfo.Empty)
         val interleaved = BedrockConverseConverters.createConverseRequest(
-            Prompt(messages = source.messages + calls + system("first") + reversed.first() +
-                system("second") + reversed.last(), id = source.id),
+            Prompt(
+                messages = source.messages + calls + system("first") + reversed.first() +
+                    system("second") + reversed.last(),
+                id = source.id
+            ),
             bedrockModel,
             emptyList(),
         )
         assertEquals(groupedReversed, interleaved.messages)
         assertEquals(listOf("first", "second"), interleaved.system.orEmpty().filterIsInstance<SystemContentBlock.Text>().map { it.value })
 
-        val nextCalls = calls.copy(parts = calls.parts.map {
-            val call = assertIs<MessagePart.Tool.Call>(it)
-            call.copy(id = "next-${call.id}")
-        })
+        val nextCalls = calls.copy(
+            parts = calls.parts.map {
+                val call = assertIs<MessagePart.Tool.Call>(it)
+                call.copy(id = "next-${call.id}")
+            }
+        )
         val nextResults = results.map { it.copy(id = "next-${it.id}") }
         fun twoBatches(first: List<Message.User>, second: List<Message.User>) =
             BedrockConverseConverters.createConverseRequest(
@@ -333,7 +431,10 @@ class BedrockAnthropicReplayTest {
             )
             val model = bedrockModel.copy(id = "arn:aws:bedrock:us-west-2:123456789012:application-inference-profile/opaque")
             val request = BedrockConverseConverters.createConverseRequest(
-                prompt, model, emptyList(), fallbackModelFamily = BedrockModelFamilies.AnthropicClaude,
+                prompt,
+                model,
+                emptyList(),
+                fallbackModelFamily = BedrockModelFamilies.AnthropicClaude,
             )
             val results = request.messages.orEmpty().last().content.filterIsInstance<ContentBlock.ToolResult>()
                 .associate { it.value.toolUseId to it.value }

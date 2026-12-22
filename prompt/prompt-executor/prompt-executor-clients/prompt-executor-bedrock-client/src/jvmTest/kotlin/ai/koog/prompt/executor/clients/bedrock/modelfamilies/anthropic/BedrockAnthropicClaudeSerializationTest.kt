@@ -94,6 +94,28 @@ class BedrockAnthropicClaudeSerializationTest {
     }
 
     @Test
+    fun testCachedTokensAreCountedAsInputInResponsesAndStreams() = runTest {
+        val usage = """{"input_tokens":4,"cache_read_input_tokens":11000,"cache_creation_input_tokens":300,"output_tokens":0}"""
+        val message = BedrockAnthropicClaudeSerialization.parseAnthropicResponse(
+            """{"id":"m","type":"message","role":"assistant","content":[{"type":"text","text":"ok"}],
+            "model":"claude","stop_reason":"end_turn","usage":$usage}"""
+        )
+        val end = BedrockAnthropicClaudeSerialization.transformAnthropicStreamChunks(
+            flowOf(
+                """{"type":"message_start","message":{"id":"m","type":"message","role":"assistant","content":[],"model":"claude","usage":$usage}}""",
+                """{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":0}}""",
+            )
+        ).toList().last() as StreamFrame.End
+
+        for (metaInfo in listOf(message.metaInfo, end.metaInfo)) {
+            assertEquals(11_304, metaInfo.inputTokensCount)
+            assertEquals(11_304, metaInfo.totalTokensCount)
+            assertEquals(11_000, metaInfo.cacheReadTokensCount)
+            assertEquals(300, metaInfo.cacheWriteTokensCount)
+        }
+    }
+
+    @Test
     fun `createAnthropicRequest with basic prompt`() {
         val temperature = 0.7
 
@@ -531,7 +553,9 @@ class BedrockAnthropicClaudeSerializationTest {
                     clock = mockClock,
                     totalTokensCount = 35,
                     inputTokensCount = 22,
-                    outputTokensCount = 13
+                    outputTokensCount = 13,
+                    cacheReadTokensCount = 0,
+                    cacheWriteTokensCount = 0,
                 )
             )
         )
@@ -732,6 +756,30 @@ class BedrockAnthropicClaudeSerializationTest {
                 placement.getValue("cache_control").jsonObject.getValue("type").jsonPrimitive.content,
             )
         }
+    }
+
+    @Test
+    fun testInvokeModelMarksSystemPromptAndLatestMessageWhenToolsAreDenied() {
+        val prompt = Prompt.build("system-cache", LLMParams(toolChoice = LLMParams.ToolChoice.None)) {
+            system("Instructions")
+            user("Hello")
+        }
+        val encoded = BedrockAnthropicClaudeSerialization.serializeAnthropicRequest(
+            prompt,
+            listOf(ToolDescriptor("search", "Search")),
+            Json {
+                explicitNulls = false
+                encodeDefaults = true
+            },
+        )
+
+        val request = Json.parseToJsonElement(encoded).jsonObject
+        val message = request.getValue("messages").jsonArray.single().jsonObject.getValue("content").jsonArray.single()
+        for (block in listOf(request.getValue("system").jsonArray.single(), message)) {
+            assertEquals("5m", block.jsonObject.getValue("cache_control").jsonObject.getValue("ttl").jsonPrimitive.content)
+        }
+        assertEquals(1, request.getValue("tools").jsonArray.size)
+        assertEquals("none", request.getValue("tool_choice").jsonObject.getValue("type").jsonPrimitive.content)
     }
 
     @Test

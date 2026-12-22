@@ -128,6 +128,16 @@ public object BedrockModels : LLModelDefinitions {
         BedrockInferencePrefixes.GLOBAL.prefix,
     ).effectiveModel
 
+    /**
+     * Claude Opus 5.6 on Bedrock Runtime, using AWS's global inference profile. A US profile is also available.
+     * Bedrock requires 30-day data retention for this model unless the account qualifies for zero data retention.
+     */
+    public val AnthropicClaude56Opus: LLModel = BedrockModel(
+        AnthropicModels.Opus_5_6,
+        "anthropic.claude-opus-5-6",
+        BedrockInferencePrefixes.GLOBAL.prefix,
+    ).effectiveModel
+
     /** Claude Sonnet 5.5, using AWS's global inference profile. */
     public val AnthropicClaude55Sonnet: LLModel = BedrockModel(
         AnthropicModels.Sonnet_5_5,
@@ -1026,6 +1036,7 @@ public object BedrockModels : LLModelDefinitions {
      */
     private val supportedModels: List<LLModel> = listOf(
         AnthropicClaude55Opus,
+        AnthropicClaude56Opus,
         AnthropicClaude55Sonnet,
         OpenAIGpt6Astra,
         OpenAIGpt6_2Astra,

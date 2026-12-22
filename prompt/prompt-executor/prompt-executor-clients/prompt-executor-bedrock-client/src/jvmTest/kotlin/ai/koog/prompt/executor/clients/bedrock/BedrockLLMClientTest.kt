@@ -16,6 +16,7 @@ import ai.koog.prompt.message.MessagePart
 import ai.koog.prompt.message.PromptCacheControl
 import ai.koog.prompt.message.RequestMetaInfo
 import ai.koog.prompt.message.ResponseMetaInfo
+import ai.koog.prompt.params.LLMParams
 import ai.koog.prompt.streaming.StreamFrame
 import ai.koog.utils.time.KoogClock
 import aws.sdk.kotlin.runtime.auth.credentials.StaticCredentialsProvider
@@ -62,6 +63,11 @@ import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.parallel.Execution
 import org.junit.jupiter.api.parallel.ExecutionMode
@@ -834,6 +840,59 @@ class BedrockLLMClientTest {
                 "\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"5m\"}",
             ),
         )
+    }
+
+    @Test
+    fun testOpus56RestrictionsApplyThroughPublicClientOnBothApis() = runTest {
+        val model = BedrockModels.AnthropicClaude56Opus
+        var converse: ConverseRequest? = null
+        var invoke: InvokeModelRequest? = null
+        var providerCalls = 0
+        val runtime = createMockBedrockClient(
+            onConverse = {
+                providerCalls++
+                converse = it
+                defaultConverseResponse()
+            },
+            onInvokeModel = {
+                providerCalls++
+                invoke = it
+                InvokeModelResponse {
+                    contentType = "application/json"
+                    body = """
+                        {"id":"message","type":"message","role":"assistant","content":[{"type":"text","text":"ok"}],
+                        "model":"claude","stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}
+                    """.trimIndent().encodeToByteArray()
+                }
+            },
+        )
+        val clients = listOf(BedrockAPIMethod.Converse, BedrockAPIMethod.InvokeModel).map { BedrockLLMClient(runtime, apiMethod = it) }
+        val valid = Prompt.build("opus56", LLMParams(temperature = 0.3, maxTokens = 128_000)) {
+            system("Instructions")
+            user("Hello")
+        }
+        val forced = valid.withParams(LLMParams(toolChoice = LLMParams.ToolChoice.Required))
+        val prefill = Prompt.build("prefill") {
+            user("Hello")
+            assistant("Answer:")
+        }
+
+        for (client in clients) {
+            client.execute(valid, model)
+            for (invalid in listOf(forced, prefill)) assertFails { client.execute(invalid, model) }
+        }
+
+        assertEquals(2, providerCalls, "Rejected requests must not reach the provider")
+        assertEquals("global.anthropic.claude-opus-5-6", converse?.modelId)
+        assertEquals(128_000, converse?.inferenceConfig?.maxTokens)
+        assertEquals(null, converse?.inferenceConfig?.temperature)
+        assertEquals("global.anthropic.claude-opus-5-6", invoke?.modelId)
+        val body = Json.parseToJsonElement(requireNotNull(invoke?.body).decodeToString()).jsonObject
+        assertEquals(128_000, body.getValue("max_tokens").jsonPrimitive.int)
+        assertFalse("temperature" in body)
+        val system = body.getValue("system").jsonArray.single().jsonObject
+        assertEquals("text", system.getValue("type").jsonPrimitive.content)
+        assertEquals("Instructions", system.getValue("text").jsonPrimitive.content)
     }
 
     @Test

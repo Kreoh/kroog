@@ -1,18 +1,16 @@
 package ai.koog.prompt.executor.clients.bedrock.modelfamilies.anthropic
 
-import ai.koog.prompt.executor.clients.ReasoningReplayFormat
 import ai.koog.agents.core.tools.ToolDescriptor
 import ai.koog.prompt.Prompt
-import ai.koog.prompt.executor.clients.anthropic.withClaudeToolIds
 import ai.koog.prompt.cache.PromptCachePolicy
 import ai.koog.prompt.executor.clients.LLMClientException
+import ai.koog.prompt.executor.clients.ReasoningReplayFormat
 import ai.koog.prompt.executor.clients.anthropic.models.AnthropicContent
 import ai.koog.prompt.executor.clients.anthropic.models.AnthropicStreamDeltaContentType
 import ai.koog.prompt.executor.clients.anthropic.models.AnthropicStreamEventType
 import ai.koog.prompt.executor.clients.anthropic.models.AnthropicStreamResponse
 import ai.koog.prompt.executor.clients.anthropic.models.AnthropicUsage
-import ai.koog.prompt.executor.clients.bedrock.isBedrockFable52
-import ai.koog.prompt.executor.clients.bedrock.validateFable52Turn
+import ai.koog.prompt.executor.clients.anthropic.withClaudeToolIds
 import ai.koog.prompt.executor.clients.bedrock.BedrockCacheControl
 import ai.koog.prompt.executor.clients.bedrock.modelfamilies.BedrockAnthropicInvokeModel
 import ai.koog.prompt.executor.clients.bedrock.modelfamilies.BedrockAnthropicInvokeModelContent
@@ -21,6 +19,8 @@ import ai.koog.prompt.executor.clients.bedrock.modelfamilies.BedrockAnthropicInv
 import ai.koog.prompt.executor.clients.bedrock.modelfamilies.BedrockAnthropicResponse
 import ai.koog.prompt.executor.clients.bedrock.modelfamilies.BedrockAnthropicToolChoice
 import ai.koog.prompt.executor.clients.bedrock.modelfamilies.BedrockToolSerialization
+import ai.koog.prompt.executor.clients.bedrock.requiresBedrockAdaptiveThinking
+import ai.koog.prompt.executor.clients.bedrock.validateAdaptiveThinkingTurn
 import ai.koog.prompt.llm.LLMCapability
 import ai.koog.prompt.llm.LLModel
 import ai.koog.prompt.message.CacheControl
@@ -57,7 +57,8 @@ import kotlinx.serialization.json.put
 internal data class BedrockAnthropicWireRequest(
     @SerialName("anthropic_version") val anthropicVersion: String,
     @SerialName("max_tokens") val maxTokens: Int,
-    val system: List<BedrockAnthropicWireContent.Text>,
+    // The sealed element type makes the serialiser write the "type" field which Bedrock requires on each block.
+    val system: List<BedrockAnthropicWireContent>,
     val temperature: Double?,
     val messages: List<BedrockAnthropicWireMessage>,
     val tools: List<BedrockAnthropicWireTool>?,
@@ -314,6 +315,9 @@ internal object BedrockAnthropicClaudeSerialization {
         val requestPrompt = PromptCachePolicy.requestView(
             prompt = prompt.withClaudeToolIds(),
             leadingBreakpoints = toolBreakpoints,
+            trailingBreakpoints = emptyList(),
+            automaticBreakpoint = true,
+            automaticSystemBreakpoint = true,
             metadata = { it.toPromptCacheMetadata() },
         )
         val systemMessages = mutableListOf<Message.System>()
@@ -323,7 +327,11 @@ internal object BedrockAnthropicClaudeSerialization {
                     is Message.System -> systemMessages.add(message)
                     is Message.User -> add(message.toAnthropicWireMessage())
                     is Message.Assistant -> {
-                        val history = if (model == null) message else ReasoningReplayFormat.BEDROCK.requestView(message, model)
+                        val history = if (model == null) {
+                            message.takeIf { it.parts.isNotEmpty() }
+                        } else {
+                            ReasoningReplayFormat.BEDROCK.requestView(message, model)
+                        }
                         history?.let { add(it.toAnthropicWireMessage()) }
                     }
                 }
@@ -340,8 +348,8 @@ internal object BedrockAnthropicClaudeSerialization {
         }
 
         val params: LLMParams = prompt.params
-        if (model?.id?.isBedrockFable52() == true) {
-            validateFable52Turn(params.toolChoice, messages.lastOrNull() is BedrockAnthropicWireMessage.Assistant)
+        if (model != null && model.id.requiresBedrockAdaptiveThinking()) {
+            validateAdaptiveThinkingTurn(model.id, params.toolChoice, messages.lastOrNull() is BedrockAnthropicWireMessage.Assistant)
         }
         val temperature = params.temperature.takeIf {
             model == null || model.supports(LLMCapability.Temperature)
@@ -422,7 +430,7 @@ internal object BedrockAnthropicClaudeSerialization {
         BedrockAnthropicInvokeModel(
             anthropicVersion = anthropicVersion,
             maxTokens = maxTokens,
-            system = system.joinToString("\n") { it.text },
+            system = system.filterIsInstance<BedrockAnthropicWireContent.Text>().joinToString("\n") { it.text },
             temperature = temperature,
             messages = messages.map { message ->
                 when (message) {
@@ -486,17 +494,8 @@ internal object BedrockAnthropicClaudeSerialization {
     }
 
     internal fun parseAnthropicResponse(responseBody: String, clock: KoogClock = KoogClock.System): Message.Assistant {
-        val response = decodeAnthropicResponse(responseBody)
-
-        val inputTokens = response.usage?.inputTokens
-        val outputTokens = response.usage?.outputTokens
-        val totalTokens = inputTokens?.let { input -> outputTokens?.let { output -> input + output } }
-        val metaInfo = ResponseMetaInfo.create(
-            clock,
-            totalTokensCount = totalTokens,
-            inputTokensCount = inputTokens,
-            outputTokensCount = outputTokens
-        )
+        val (response, usage) = decodeAnthropicResponse(responseBody)
+        val metaInfo = usage.toMetaInfo(clock)
 
         return Message.Assistant(
             parts = response.content.map { content ->
@@ -539,23 +538,19 @@ internal object BedrockAnthropicClaudeSerialization {
         chunkJsonStringFlow: Flow<String>,
         clock: KoogClock = KoogClock.System
     ): Flow<StreamFrame> = buildStreamFrameFlow {
-        var inputTokens: Int? = null
-        var outputTokens: Int? = null
+        var usage = AnthropicUsage()
         val activeBlockTypes = mutableMapOf<Int, String>()
         val reasoningTextByIndex = mutableMapOf<Int, String>()
         val reasoningSignatureByIndex = mutableMapOf<Int, String>()
 
-        fun updateUsage(usage: AnthropicUsage) {
-            inputTokens = usage.inputTokens ?: inputTokens
-            outputTokens = usage.outputTokens ?: outputTokens
+        fun updateUsage(update: AnthropicUsage) {
+            usage = AnthropicUsage(
+                inputTokens = update.inputTokens ?: usage.inputTokens,
+                outputTokens = update.outputTokens ?: usage.outputTokens,
+                cacheReadInputTokens = update.cacheReadInputTokens ?: usage.cacheReadInputTokens,
+                cacheCreationInputTokens = update.cacheCreationInputTokens ?: usage.cacheCreationInputTokens,
+            )
         }
-
-        fun getMetaInfo(): ResponseMetaInfo = ResponseMetaInfo.create(
-            clock = clock,
-            totalTokensCount = inputTokens?.plus(outputTokens ?: 0) ?: outputTokens,
-            inputTokensCount = inputTokens,
-            outputTokensCount = outputTokens,
-        )
 
         chunkJsonStringFlow.collect { chunkJsonString ->
             val response = decodeAnthropicStreamResponse(chunkJsonString)
@@ -717,7 +712,7 @@ internal object BedrockAnthropicClaudeSerialization {
                     response.usage?.let(::updateUsage)
                     emitEnd(
                         finishReason = response.delta?.stopReason,
-                        metaInfo = getMetaInfo()
+                        metaInfo = usage.toMetaInfo(clock)
                     )
                 }
 
@@ -736,10 +731,25 @@ internal object BedrockAnthropicClaudeSerialization {
         }
     }
 
-    private fun decodeAnthropicResponse(payload: String): BedrockAnthropicResponse =
+    /** Anthropic reports input after the last cache marker only, so cached tokens are added back to the input count. */
+    private fun AnthropicUsage.toMetaInfo(clock: KoogClock): ResponseMetaInfo {
+        val fullInput = inputTokens?.let { it + (cacheReadInputTokens ?: 0) + (cacheCreationInputTokens ?: 0) }
+        return ResponseMetaInfo.create(
+            clock = clock,
+            totalTokensCount = fullInput?.plus(outputTokens ?: 0) ?: outputTokens,
+            inputTokensCount = fullInput,
+            outputTokensCount = outputTokens,
+            cacheReadTokensCount = cacheReadInputTokens,
+            cacheWriteTokensCount = cacheCreationInputTokens,
+        )
+    }
+
+    /** [BedrockAnthropicResponse.usage] has no cache counts, so the usage is also decoded in Anthropic's own shape. */
+    private fun decodeAnthropicResponse(payload: String): Pair<BedrockAnthropicResponse, AnthropicUsage> =
         parseAnthropicPayload(payload, "response") { root ->
             validateReasoningBlocks(root["content"] as? JsonArray)
-            json.decodeFromJsonElement(root)
+            val usage = (root["usage"] as? JsonObject)?.let { json.decodeFromJsonElement<AnthropicUsage>(it) }
+            json.decodeFromJsonElement<BedrockAnthropicResponse>(root) to (usage ?: AnthropicUsage())
         }
 
     private fun decodeAnthropicStreamResponse(payload: String): AnthropicStreamResponse =

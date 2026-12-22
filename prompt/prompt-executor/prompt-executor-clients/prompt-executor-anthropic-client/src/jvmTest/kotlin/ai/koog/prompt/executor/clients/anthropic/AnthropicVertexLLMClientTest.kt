@@ -41,25 +41,54 @@ import kotlin.test.Test
 
 class AnthropicVertexLLMClientTest {
     @Test
-    fun testVersionedFableUsesSemanticModelRestrictions() {
-        val fable = AnthropicModels.Fable_5_2
-        val client = AnthropicVertexLLMClient(
-            AnthropicVertexClientSettings(projectId, location, mapOf(fable to "claude-fable-5-2@fixture")),
-            RecordingAnthropicVertexHttpClient(),
-        )
-        for (stream in listOf(false, true)) {
-            val prefill = Prompt.build("prefill") { user("Hello"); assistant("Hello") }
-            shouldThrow<IllegalArgumentException> {
-                client.createAnthropicRequest(prefill, emptyList(), fable, stream)
-            }.message shouldContain "assistant prefill"
-            val forced = Prompt.build("forced", LLMParams(toolChoice = LLMParams.ToolChoice.Required)) { user("Hello") }
-            shouldThrow<IllegalArgumentException> {
-                client.createAnthropicRequest(forced, emptyList(), fable, stream)
-            }.message shouldContain "forced tool choice"
-            val sampling = Prompt.build("sampling", AnthropicParams(topP = 0.4)) { user("Hello") }
-            val body = Json.parseToJsonElement(client.createAnthropicRequest(sampling, emptyList(), fable, stream)).jsonObject
-            body.containsKey("top_p") shouldBe false
+    fun testVersionedDeploymentsUseSemanticModelRestrictions() {
+        for (model in listOf(AnthropicModels.Fable_5_2, AnthropicModels.Opus_5_6)) {
+            val client = AnthropicVertexLLMClient(
+                AnthropicVertexClientSettings(projectId, location, mapOf(model to "${model.id}@fixture")),
+                RecordingAnthropicVertexHttpClient(),
+            )
+            for (stream in listOf(false, true)) {
+                val prefill = Prompt.build("prefill") {
+                    user("Hello")
+                    assistant("Hello")
+                }
+                shouldThrow<IllegalArgumentException> {
+                    client.createAnthropicRequest(prefill, emptyList(), model, stream)
+                }.message shouldContain "assistant prefill"
+                val forced = Prompt.build("forced", LLMParams(toolChoice = LLMParams.ToolChoice.Required)) { user("Hello") }
+                shouldThrow<IllegalArgumentException> {
+                    client.createAnthropicRequest(forced, emptyList(), model, stream)
+                }.message shouldContain "forced tool choice"
+                val sampling = Prompt.build("sampling", AnthropicParams(topP = 0.4)) { user("Hello") }
+                val body = Json.parseToJsonElement(client.createAnthropicRequest(sampling, emptyList(), model, stream)).jsonObject
+                body.containsKey("top_p") shouldBe false
+            }
         }
+    }
+
+    @Test
+    fun testOpus56SchemaEnforcementFailureReachesTheCaller() = runTest {
+        val opus = AnthropicModels.Opus_5_6
+        val reason = "schema_enforcement_failed"
+        val transport = RecordingAnthropicVertexHttpClient(
+            streams = ArrayDeque(
+                listOf(
+                    listOf(
+                        """{"type":"message_delta","delta":{"stop_reason":"$reason"},"usage":{"output_tokens":5}}""",
+                        """{"type":"message_stop"}""",
+                    ),
+                ),
+            ),
+            postResponse = """{"id":"msg","type":"message","role":"assistant","model":"${opus.id}","content":[],"stop_reason":"$reason"}""",
+        )
+        val client = AnthropicVertexLLMClient(
+            AnthropicVertexClientSettings(projectId, location, mapOf(opus to opus.id)),
+            transport,
+        )
+        val prompt = Prompt.build("schema-failure") { user("Return JSON") }
+
+        client.execute(prompt, opus).finishReason shouldBe reason
+        client.executeStreaming(prompt, opus).toList().filterIsInstance<StreamFrame.End>().single().finishReason shouldBe reason
     }
 
     @Test
@@ -67,8 +96,10 @@ class AnthropicVertexLLMClientTest {
         val image = MessagePart.Attachment(AttachmentSource.Image(AttachmentContent.Binary.Bytes(byteArrayOf(1)), "png"))
         for (limit in listOf(100, 600)) {
             val profile = model.copy(contextLength = if (limit == 100) 200_000L else 1_000_000L)
-            val client = AnthropicVertexLLMClient(AnthropicVertexClientSettings(projectId, location, mapOf(profile to vertexModelVersion)),
-                RecordingAnthropicVertexHttpClient())
+            val client = AnthropicVertexLLMClient(
+                AnthropicVertexClientSettings(projectId, location, mapOf(profile to vertexModelVersion)),
+                RecordingAnthropicVertexHttpClient()
+            )
             val original = Message.User(List(limit) { image }, RequestMetaInfo.Empty)
             client.createAnthropicRequest(Prompt(listOf(original), "boundary"), emptyList(), profile, false)
             val result = Message.User(MessagePart.Tool.Result("call", "snapshot", listOf(image)), RequestMetaInfo.Empty)
@@ -79,14 +110,20 @@ class AnthropicVertexLLMClientTest {
         val large = MessagePart.Attachment(AttachmentSource.Image(AttachmentContent.Binary.Base64("A".repeat(10 * 1024 * 1024 + 4)), "png"))
         shouldThrow<ImageInputException> {
             vertexClient(RecordingAnthropicVertexHttpClient()).createAnthropicRequest(
-                Prompt(listOf(Message.User(large, RequestMetaInfo.Empty)), "large"), emptyList(), model, true)
+                Prompt(listOf(Message.User(large, RequestMetaInfo.Empty)), "large"),
+                emptyList(),
+                model,
+                true
+            )
         }
     }
 
     @Test
     fun testVertexImageDimensionFailureIsSafeToDisplay() = runTest {
-        val failure = ai.koog.http.client.KoogHttpClientException(statusCode = 400,
-            errorBody = "private detail: At least one of the image dimensions exceed max allowed size for many-image requests: 3000 pixels")
+        val failure = ai.koog.http.client.KoogHttpClientException(
+            statusCode = 400,
+            errorBody = "private detail: At least one of the image dimensions exceed max allowed size for many-image requests: 3000 pixels"
+        )
         val client = vertexClient(RecordingAnthropicVertexHttpClient(requestFailure = failure))
         val prompt = Prompt.build("image-dimensions") { user("Check image") }
         shouldThrow<ImageInputException> { client.execute(prompt, model) }.message shouldBe
@@ -99,8 +136,10 @@ class AnthropicVertexLLMClientTest {
         val client = vertexClient(RecordingAnthropicVertexHttpClient())
         shouldThrow<IllegalArgumentException> {
             client.createAnthropicRequest(
-                Prompt.build("unmapped") { user("Hello") }, emptyList(),
-                model.copy(contextLength = 100_000), false,
+                Prompt.build("unmapped") { user("Hello") },
+                emptyList(),
+                model.copy(contextLength = 100_000),
+                false,
             )
         }.message shouldContain "requires an explicit model version"
     }
@@ -123,6 +162,23 @@ class AnthropicVertexLLMClientTest {
             .getValue("cache_control").jsonObject
 
         cacheControl.getValue("ttl").jsonPrimitive.content shouldBe "1h"
+    }
+
+    @Test
+    fun testVertexRequestsMarkSystemPromptAndLatestMessage() {
+        val client = vertexClient(RecordingAnthropicVertexHttpClient())
+        val prompt = Prompt.build("vertex-system-cache") {
+            system("Instructions")
+            user("Hello")
+        }
+
+        for (stream in listOf(false, true)) {
+            val request = Json.parseToJsonElement(client.createAnthropicRequest(prompt, emptyList(), model, stream)).jsonObject
+            val message = request.getValue("messages").jsonArray.single().jsonObject.getValue("content").jsonArray.single()
+            for (block in listOf(request.getValue("system").jsonArray.single(), message)) {
+                block.jsonObject.getValue("cache_control").jsonObject.getValue("type").jsonPrimitive.content shouldBe "ephemeral"
+            }
+        }
     }
 
     @Test

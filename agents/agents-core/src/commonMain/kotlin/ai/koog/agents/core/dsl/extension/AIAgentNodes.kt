@@ -127,7 +127,7 @@ public fun nodeLLMRequestOnlyCallingTools(
 
 /**
  * A node that appends a user text message to the prompt and requests a response from the LLM,
- * without exposing any tools (pure text response only).
+ * with tool calls disabled (pure text response only).
  *
  * @param name Optional node name, defaults to delegate's property name.
  */
@@ -519,7 +519,7 @@ public fun nodeLLMSendToolResultsOnlyCallingTools(
 
 /**
  * A node that appends tool results from [ReceivedToolResults] to the prompt as a user message and
- * requests a follow-up response from the LLM, without exposing any tools (pure text response only).
+ * requests a follow-up response from the LLM, with tool calls disabled (pure text response only).
  *
  * @param name Optional node name, defaults to delegate's property name.
  */
@@ -779,7 +779,7 @@ public fun nodeLLMSendMessageOnlyCallingTools(
 
 /**
  * A node that appends a [Message.User] to the prompt and requests a response from the LLM,
- * without exposing any tools (pure text response only).
+ * with tool calls disabled (pure text response only).
  *
  * @param name Optional node name, defaults to delegate's property name.
  */

@@ -8,7 +8,6 @@ import ai.koog.prompt.message.MessagePart
 import ai.koog.prompt.message.RequestMetaInfo
 import ai.koog.prompt.params.LLMParams
 import ai.koog.prompt.tokenizer.PromptTokenizer
-import kotlinx.serialization.json.JsonPrimitive
 
 internal class BudgetedHistoryCompressionStrategy(
     private val preserveRecentTurns: Int,
@@ -51,18 +50,7 @@ internal class BudgetedHistoryCompressionStrategy(
                 check(count(requestMessages()) <= maxInputTokens) { "Summary request exceeds the compression input budget" }
                 llmSession.prompt = original.copy(params = params, messages = requestMessages())
                 val response = llmSession.requestLLMWithoutTools()
-                val text = response.textContent().removeHandoverFrame()
-                check(text.isNotBlank()) {
-                    buildString {
-                        append("History compression returned an empty text summary (")
-                        append("finishReason=${response.finishReason}, outputTokens=${response.metaInfo.outputTokensCount}")
-                        val metadata = response.metaInfo.metadata
-                        for (key in listOf("responseStatus", "incompleteReason")) {
-                            (metadata?.get(key) as? JsonPrimitive)?.let { append(", $key=${it.content}") }
-                        }
-                        append(')')
-                    }
-                }
+                val text = response.requireSummaryText()
                 carry = Message.Assistant(content = HANDOVER_FRAME + text, metaInfo = response.metaInfo)
                 batch.clear()
             }

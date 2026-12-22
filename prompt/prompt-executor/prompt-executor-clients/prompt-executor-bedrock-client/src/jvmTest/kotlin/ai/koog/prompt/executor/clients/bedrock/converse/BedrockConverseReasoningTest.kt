@@ -1,11 +1,14 @@
 package ai.koog.prompt.executor.clients.bedrock.converse
 
+import ai.koog.agents.core.tools.ToolDescriptor
 import ai.koog.prompt.Prompt
+import ai.koog.prompt.executor.clients.bedrock.BedrockModels
 import ai.koog.prompt.executor.clients.bedrock.util.JsonDocumentConverters
 import ai.koog.prompt.llm.LLMCapability
 import ai.koog.prompt.llm.LLMProvider
 import ai.koog.prompt.llm.LLModel
 import ai.koog.prompt.message.MessagePart
+import ai.koog.prompt.params.LLMParams
 import ai.koog.prompt.streaming.StreamFrame
 import ai.koog.prompt.streaming.toMessageResponse
 import aws.sdk.kotlin.services.bedrockruntime.model.ContentBlock
@@ -39,6 +42,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import aws.sdk.kotlin.services.bedrockruntime.model.Message as BedrockMessage
 
@@ -93,6 +97,72 @@ class BedrockConverseReplayTest {
                 """{"thinking":{"type":"adaptive","display":"summarized"},"output_config":{"effort":"xhigh"}}""",
                 JsonDocumentConverters.convertToJsonElement(fields).toString(),
             )
+        }
+    }
+
+    private val lookup = ToolDescriptor("lookup", "Look up a record")
+
+    @Test
+    fun testClaudeDeniesToolsThroughAdditionalFieldsWithoutLosingThinking() {
+        val claude = thinkingModel.copy(id = "us.anthropic.claude-opus-5-6")
+        val typed = BedrockConverseParams(
+            toolChoice = LLMParams.ToolChoice.None,
+            additionalProperties = mapOf("vendor" to JsonPrimitive("kept")),
+        ).withThinking(adaptiveThinking)
+        val raw = BedrockConverseParams(
+            toolChoice = LLMParams.ToolChoice.None,
+            additionalProperties = mapOf(
+                "vendor" to JsonPrimitive("kept"),
+                "tool_choice" to buildJsonObject { put("type", "auto") },
+                "thinking" to buildJsonObject {
+                    put("type", "adaptive")
+                    put("display", "summarized")
+                },
+                "output_config" to buildJsonObject { put("effort", "high") },
+            ),
+        )
+        val expected = Json.parseToJsonElement(
+            """{"vendor":"kept","tool_choice":{"type":"none"},"thinking":{"type":"adaptive","display":"summarized"},"output_config":{"effort":"high"}}""",
+        )
+        for (params in listOf(typed, raw)) {
+            val request = BedrockConverseConverters.createConverseRequest(prompt(params), claude, listOf(lookup))
+            val stream = BedrockConverseConverters.createConverseStreamRequest(prompt(params), claude, listOf(lookup))
+            for ((toolConfig, fields) in listOf(
+                request.toolConfig to request.additionalModelRequestFields,
+                stream.toolConfig to stream.additionalModelRequestFields,
+            )) {
+                assertEquals(1, toolConfig?.tools?.size)
+                assertNull(toolConfig?.toolChoice)
+                assertEquals(expected, JsonDocumentConverters.convertToJsonElement(fields))
+            }
+        }
+    }
+
+    @Test
+    fun testClaudeNoneToolChoiceNeedsNoThinkingAndIsOmittedWithoutTools() {
+        val claude = thinkingModel.copy(id = "anthropic.claude-sonnet-4-6")
+        val denied = prompt(BedrockConverseParams(toolChoice = LLMParams.ToolChoice.None))
+
+        val withTools = BedrockConverseConverters.createConverseRequest(denied, claude, listOf(lookup))
+        assertEquals(
+            """{"tool_choice":{"type":"none"}}""",
+            JsonDocumentConverters.convertToJsonElement(withTools.additionalModelRequestFields).toString(),
+        )
+        val withoutTools = BedrockConverseConverters.createConverseRequest(denied, claude, emptyList())
+        assertNull(withoutTools.toolConfig)
+        assertNull(withoutTools.additionalModelRequestFields)
+    }
+
+    @Test
+    fun testOtherFamiliesRejectNoneToolChoice() {
+        val denied = prompt(BedrockConverseParams(toolChoice = LLMParams.ToolChoice.None))
+        for (model in listOf(BedrockModels.AmazonNovaPro, BedrockModels.MetaLlama3_3_70BInstruct, thinkingModel)) {
+            assertFailsWith<IllegalArgumentException>(model.id) {
+                BedrockConverseConverters.createConverseRequest(denied, model, listOf(lookup))
+            }
+            assertFailsWith<IllegalArgumentException>(model.id) {
+                BedrockConverseConverters.createConverseStreamRequest(denied, model, listOf(lookup))
+            }
         }
     }
 

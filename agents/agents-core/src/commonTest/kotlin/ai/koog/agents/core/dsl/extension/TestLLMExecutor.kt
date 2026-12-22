@@ -16,7 +16,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlin.time.Instant
 
-class TestLLMExecutor(private val onExecute: (Prompt, List<ToolDescriptor>) -> Unit = { _, _ -> }) : PromptExecutor() {
+class TestLLMExecutor(
+    private val summary: (Int) -> String = { "TLDR #$it: Summary of conversation history" },
+    private val onExecute: (Prompt, List<ToolDescriptor>) -> Unit = { _, _ -> },
+) : PromptExecutor() {
 
     private val logger = KotlinLogging.logger {}
 
@@ -80,7 +83,7 @@ class TestLLMExecutor(private val onExecute: (Prompt, List<ToolDescriptor>) -> U
         ) {
             tldrCount++
             val tldrResponse = Message.Assistant(
-                "TLDR #$tldrCount: Summary of conversation history",
+                summary(tldrCount),
                 metaInfo = ResponseMetaInfo.create(testClock)
             )
             messages.add(tldrResponse)

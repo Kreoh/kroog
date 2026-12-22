@@ -413,6 +413,15 @@ public object ModelCatalogue {
             reasoning = categorical(frontierReasoning - "none"),
             omitTemperature = true,
         ),
+        // https://platform.claude.com/docs/en/models/opus-5-6/overview
+        claude(
+            id = "claude-opus-5-6",
+            input = 1_000_000,
+            output = 128_000,
+            reasoning = categorical(frontierReasoning - "none"),
+            omitTemperature = true,
+            apis = claudeApis + ProviderApi.ANTHROPIC_MESSAGES,
+        ),
         claude(
             id = "claude-sonnet-5-5",
             input = 1_000_000,

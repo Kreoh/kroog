@@ -15,7 +15,11 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /** Wire format of native reasoning stored with an assistant turn. */
 public enum class ReasoningReplayFormat {
-    CHAT_COMPLETIONS, RESPONSES, GEMINI, ANTHROPIC, BEDROCK;
+    CHAT_COMPLETIONS,
+    RESPONSES,
+    GEMINI,
+    ANTHROPIC,
+    BEDROCK;
 
     private fun stamp(meta: ResponseMetaInfo, model: LLModel): ResponseMetaInfo = meta.copy(
         modelId = model.id,
@@ -24,8 +28,11 @@ public enum class ReasoningReplayFormat {
 
     /** Record the originating model and format when the response actually contains reasoning. */
     public fun record(message: Message.Assistant, model: LLModel): Message.Assistant =
-        if (message.parts.any { it is MessagePart.Reasoning }) message.copy(metaInfo = stamp(message.metaInfo, model))
-        else message
+        if (message.parts.any { it is MessagePart.Reasoning }) {
+            message.copy(metaInfo = stamp(message.metaInfo, model))
+        } else {
+            message
+        }
 
     /** Record the same origin in the terminal metadata used to reconstruct streamed messages. */
     public fun record(frames: Flow<StreamFrame>, model: LLModel): Flow<StreamFrame> = flow {
@@ -40,8 +47,12 @@ public enum class ReasoningReplayFormat {
      * Select reasoning for this request without modifying stored history. On older turns, explicit model IDs,
      * signed replay blocks and Responses item IDs still constrain the destination. Ambiguous legacy values
      * retain the caller-managed contract. Summaries remain attached to their native Responses item.
+     *
+     * Returns `null` when nothing is left to send. This includes messages stored without parts, which a model can
+     * produce by ending a turn with no content and which providers reject on replay.
      */
     public fun requestView(message: Message.Assistant, model: LLModel): Message.Assistant? {
+        if (message.parts.isEmpty()) return null
         if (message.parts.none { it is MessagePart.Reasoning }) return message
         val origin = (message.metaInfo.metadata?.get("reasoningReplayFormat") as? JsonPrimitive)?.content
         val sourceModel = message.metaInfo.modelId
@@ -82,7 +93,8 @@ public enum class ReasoningReplayFormat {
         if (!model.supports(LLMCapability.Thinking) || sourceId == null) return false
         if (sourceId == model.id && (origin == name || origin == null)) return true
         val source = semanticClaudeId(sourceId) ?: return false
-        return usesClaudeBlocks && (origin == null || origin == ANTHROPIC.name || origin == BEDROCK.name) &&
+        return usesClaudeBlocks &&
+            (origin == null || origin == ANTHROPIC.name || origin == BEDROCK.name) &&
             source == semanticClaudeId(model.id)
     }
 
