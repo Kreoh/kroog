@@ -602,7 +602,10 @@ public open class AnthropicLLMClient @JvmOverloads constructor(
 
         val toolChoice = when (val toolChoice = anthropicParams.toolChoice) {
             LLMParams.ToolChoice.Auto -> AnthropicToolChoice.Auto
-            LLMParams.ToolChoice.None -> AnthropicToolChoice.None
+            // There is nothing to deny without tools, for example when a response processor reuses a no-tools prompt.
+            LLMParams.ToolChoice.None -> AnthropicToolChoice.None.takeIf {
+                tools.isNotEmpty() || !anthropicParams.mcpServers.isNullOrEmpty()
+            }
             LLMParams.ToolChoice.Required -> AnthropicToolChoice.Any
             is LLMParams.ToolChoice.Named -> AnthropicToolChoice.Tool(name = toolChoice.name)
             null -> null
@@ -672,7 +675,7 @@ public open class AnthropicLLMClient @JvmOverloads constructor(
 
     // Validate the flattened payload so raw properties cannot bypass model restrictions.
     private fun normaliseMandatoryThinkingRequest(modelId: String, request: JsonObject): JsonObject {
-        if (modelId !in setOf("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2")) return request
+        if (modelId !in setOf("claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-5", "claude-fable-5-2")) return request
         val thinking = request["thinking"]?.jsonObject
         val thinkingType = thinking?.get("type")?.jsonPrimitive?.content
         require(

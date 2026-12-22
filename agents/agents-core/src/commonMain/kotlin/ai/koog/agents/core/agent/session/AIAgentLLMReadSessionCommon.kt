@@ -20,6 +20,7 @@ import ai.koog.prompt.llm.LLMProvider
 import ai.koog.prompt.llm.LLModel
 import ai.koog.prompt.message.LLMChoice
 import ai.koog.prompt.message.Message
+import ai.koog.prompt.message.MessagePart
 import ai.koog.prompt.params.LLMParams
 import ai.koog.prompt.processor.ResponseProcessor
 import ai.koog.prompt.processor.ResponseProcessorConfig
@@ -77,6 +78,12 @@ public abstract class AIAgentLLMReadSessionCommon internal constructor(
         return config.missingToolsConversionStrategy.convertPrompt(prompt, tools)
     }
 
+    /** Structured requests cannot carry tool definitions, so Claude's reasoning from turns with tools is left out. */
+    private fun prepareStructuredPrompt(): Prompt {
+        val history = if (model.isClaudeWithTools()) prompt.withoutToolBoundReasoning(tools) else prompt
+        return preparePrompt(history, tools = emptyList())
+    }
+
     /**
      * Executes a streaming request for the provided prompt and tools.
      */
@@ -112,6 +119,14 @@ public abstract class AIAgentLLMReadSessionCommon internal constructor(
 
     /**
      * Sends a request with tool calls disabled for the model selected by the executor.
+     *
+     * For Claude on Anthropic, Vertex AI and Bedrock, and for OpenAI Responses models which support tool choice, the
+     * request keeps the tool definitions and denies calls with [LLMParams.ToolChoice.None], so that the provider can
+     * reuse its prompt cache. Requests to other models omit the definitions.
+     *
+     * Claude rejects a tool call without its result and a result without its call. If the history contains either, for
+     * example because it was cut between them, the request omits the definitions, describes tool calls and results as text
+     * and leaves out reasoning, which Claude binds to the tool definitions. The stored history keeps the original messages.
      */
     @JvmSynthetic
     @OptIn(InternalAgentsApi::class)
@@ -216,7 +231,7 @@ public abstract class AIAgentLLMReadSessionCommon internal constructor(
     ): Result<StructuredResponse<T>> {
         validateSession()
 
-        val preparedPrompt = preparePrompt(prompt, tools = emptyList())
+        val preparedPrompt = prepareStructuredPrompt()
 
         return executor.executeStructured(
             prompt = preparedPrompt,
@@ -241,7 +256,7 @@ public abstract class AIAgentLLMReadSessionCommon internal constructor(
     ): Result<StructuredResponse<T>> {
         validateSession()
 
-        val preparedPrompt = preparePrompt(prompt, tools = emptyList())
+        val preparedPrompt = prepareStructuredPrompt()
 
         return executor.executeStructured(
             prompt = preparedPrompt,
@@ -296,19 +311,86 @@ public abstract class AIAgentLLMReadSessionCommon internal constructor(
     }
 }
 
+/**
+ * Prepares a request which denies tool calls. Removing the definitions would change the start of the prompt and lose the
+ * provider's cache, so models known to accept [LLMParams.ToolChoice.None] keep them. Claude also needs every tool call to
+ * be paired with its result, and otherwise receives the tool messages as text.
+ */
 internal fun Prompt.forNoToolsTurn(
     model: LLModel,
     tools: List<ToolDescriptor>,
     conversion: MissingToolsConversionStrategy,
 ): Pair<Prompt, List<ToolDescriptor>> {
-    val retainDefinitions = model.provider == LLMProvider.OpenAI &&
-        model.supports(LLMCapability.ToolChoice) &&
-        model.usesOpenAIResponses(params)
+    val retainDefinitions = when (model.provider) {
+        LLMProvider.OpenAI -> model.supports(LLMCapability.ToolChoice) && model.usesOpenAIResponses(params)
+        else ->
+            model.isClaudeWithTools() &&
+                tools.isNotEmpty() &&
+                conversion.convertPrompt(this, tools).hasPairedToolMessages()
+    }
     val definitions = if (retainDefinitions) tools else emptyList()
     val raw = params.additionalProperties?.minus("tool_choice")
     val restricted = params.copy(
         toolChoice = if (retainDefinitions) LLMParams.ToolChoice.None else null,
         additionalProperties = if (retainDefinitions) raw else raw?.minus("tools"),
     )
-    return conversion.convertPrompt(withParams(restricted), definitions) to definitions
+    val history = if (model.isClaudeWithTools() && !retainDefinitions) withoutToolBoundReasoning(tools) else this
+    return conversion.convertPrompt(history.withParams(restricted), definitions) to definitions
+}
+
+/**
+ * Checks Claude's rule that the results of an assistant message open the user turn right after it. Clients send system
+ * messages separately and skip empty assistant messages, and results may be split over consecutive user messages.
+ */
+private fun Prompt.hasPairedToolMessages(): Boolean {
+    val unanswered = mutableSetOf<String>()
+    for (message in messages) {
+        when (message) {
+            is Message.System -> Unit
+
+            is Message.Assistant -> {
+                if (message.parts.isEmpty()) continue
+                if (unanswered.isNotEmpty()) return false
+                for (call in message.parts.filterIsInstance<MessagePart.Tool.Call>()) {
+                    val id = call.id ?: return false
+                    if (!unanswered.add(id)) return false
+                }
+            }
+
+            is Message.User -> for (part in message.parts) {
+                if (part is MessagePart.Tool.Result) {
+                    if (!unanswered.remove(part.id)) return false
+                } else if (unanswered.isNotEmpty()) {
+                    return false
+                }
+            }
+        }
+    }
+    return unanswered.isEmpty()
+}
+
+/**
+ * Removes reasoning when the session has [tools] or the history has tool messages. Claude rejects such reasoning when the
+ * request does not carry the tool definitions it was produced with.
+ */
+private fun Prompt.withoutToolBoundReasoning(tools: List<ToolDescriptor>): Prompt {
+    if (tools.isEmpty() && messages.none { message -> message.parts.any { it is MessagePart.Tool } }) return this
+    return withMessages { messages ->
+        messages.mapNotNull { message ->
+            if (message !is Message.Assistant || message.parts.none { it is MessagePart.Reasoning }) return@mapNotNull message
+            val parts = message.parts.filterNot { it is MessagePart.Reasoning }
+            if (parts.isEmpty()) null else message.copy(parts = parts)
+        }
+    }
+}
+
+/**
+ * Newer Claude models lack [LLMCapability.ToolChoice] because they reject forced calls. They still accept
+ * [LLMParams.ToolChoice.None], so that capability is not required here.
+ */
+private fun LLModel.isClaudeWithTools(): Boolean = when (provider) {
+    LLMProvider.Anthropic -> supports(LLMCapability.Tools)
+    // Inference profiles add a prefix, such as "us." or "global.", to the model ID.
+    LLMProvider.Bedrock -> supports(LLMCapability.Tools) && "anthropic.claude" in id
+    else -> false
 }

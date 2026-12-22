@@ -127,16 +127,16 @@ Kroog supports OpenAI, Anthropic, Google, Amazon Bedrock, Azure OpenAI, DeepSeek
 | OpenAI GPT-6 Astra, Sol and Luna; GPT-6.1 Sol and Terra, GPT-6.2 Astra and Sol, GPT-6.3 Astra | OpenAI Responses. GPT-6.1 Terra and both GPT-6.2 models also support Azure Responses. Selected models additionally use Bedrock and compatible APIs |
 | OpenAI GPT-5.2, GPT-5.4, GPT-5.4 mini and nano, GPT-5.5 and GPT-5.5 Pro | Direct OpenAI Responses supports hosted shell on these models and their registered snapshots. GPT-5.5 Pro supports non-streaming requests |
 | OpenAI Codex models | Codex Responses with an explicitly selected account |
-| Anthropic Claude Opus 5.5, Sonnet 5.5 and Fable 5.2 | Anthropic Messages, Vertex AI and Bedrock |
+| Anthropic Claude Opus 5.6, Opus 5.5, Sonnet 5.5 and Fable 5.2 | Anthropic Messages, Vertex AI and Bedrock |
 | Google Gemini 3.8 Flash and Gemini 4 Argon, Carbon, Hydrogen and Neon | Google client with Vertex AI support |
 | DeepSeek | DeepSeek client and compatible APIs |
 | Other hosted and local models | OpenRouter, Ollama and provider-specific clients |
 
-The model table applies to `1.4.0-kroog.1`. GPT-6.3 Astra and Gemini 4 Neon were checked against the provider definitions and catalogue on 18 December 2026; the other entries reflect the review of 25 November 2026. See the [Koog 1.4.0 alignment audit](docs/upstream/koog-1.4.0-alignment.md).
+The model table applies to `1.4.0-kroog.1`. GPT-6.3 Astra and Gemini 4 Neon were checked against the provider definitions and catalogue on 18 December 2026; the other entries reflect the review of 25 November 2026. Claude Opus 5.6 is available after `1.4.0-kroog.1` and was checked on 22 December 2026. See the [Koog 1.4.0 alignment audit](docs/upstream/koog-1.4.0-alignment.md).
 
 Use `ModelCatalogue.find(id, api)` to look up token limits, reasoning settings, sampling restrictions, supported MIME types, structured output and hosted execution for a specific model and API. Check shell support with `ModelCatalogue.supportsHostedShell(id, api)`. See the [model catalogue](prompt/prompt-model/src/commonMain/kotlin/ai/koog/prompt/models/ModelCatalogue.kt) for the complete list.
 
-Use `ProviderApi.ANTHROPIC_MESSAGES` for direct Fable 5.2 requests. For Carbon, Hydrogen and Neon, use `VERTEX_GEMINI_GENERATE_CONTENT`. Direct Gemini GenerateContent support for these models is pending verification. Call `forStreaming()` on the route profile for streaming token budgets and schema support.
+Use `ProviderApi.ANTHROPIC_MESSAGES` for direct Opus 5.6 and Fable 5.2 requests. For Carbon, Hydrogen and Neon, use `VERTEX_GEMINI_GENERATE_CONTENT`. Direct Gemini GenerateContent support for these models is pending verification. Call `forStreaming()` on the route profile for streaming token budgets and schema support.
 
 For Codex account selection, supported models and Gemini 4 Argon configuration, see the [Codex and Argon guide](docs/codex-and-argon.md).
 

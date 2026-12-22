@@ -41,20 +41,24 @@ public abstract class HistoryCompressionStrategy {
      * AIAgentLLMWriteSession. The resulting summary will encapsulate the key details and context of the conversation
      * for further processing or continuation.
      *
+     * If the request fails or the response has no text, the prompt is restored to its state before this call. A strategy
+     * which changes the prompt beforehand has to restore its own changes.
+     *
      * @param llmSession The session used to interact with the language model, providing functionality to update the prompt
      *                   and request a response without utilizing external tools.
      * @return A list of language model responses containing the summarized "TL;DR" of the conversation.
+     * @throws IllegalStateException if the response has no text.
      */
     protected suspend fun compressPromptIntoTLDR(llmSession: AIAgentLLMWriteSession): List<Message.Assistant> {
-        return with(llmSession) {
+        return llmSession.restorePromptOnFailure {
             // If there are any tool calls left in a history, we are not allowed to send a user message back
-            dropTrailingToolCalls()
-            appendPrompt {
+            llmSession.dropTrailingToolCalls()
+            llmSession.appendPrompt {
                 user {
                     summarizeInTLDR()
                 }
             }
-            listOf(llmSession.requestLLMWithoutTools())
+            listOf(llmSession.requestLLMWithoutTools().also { it.requireSummaryText() })
         }
     }
 

@@ -29,10 +29,13 @@ import ai.koog.prompt.Prompt
 import ai.koog.prompt.executor.clients.anthropic.AnthropicModels
 import ai.koog.prompt.executor.clients.openai.OpenAIModels
 import ai.koog.prompt.executor.model.PromptExecutor
+import ai.koog.prompt.llm.LLMCapability
 import ai.koog.prompt.llm.LLMProvider
 import ai.koog.prompt.llm.LLModel
 import ai.koog.prompt.message.Message
 import ai.koog.prompt.message.MessagePart
+import ai.koog.prompt.message.RequestMetaInfo
+import ai.koog.prompt.message.ResponseMetaInfo
 import ai.koog.prompt.params.LLMParams
 import ai.koog.prompt.streaming.StreamFrame
 import ai.koog.prompt.streaming.collectText
@@ -1002,7 +1005,8 @@ class EventHandlerTest {
             edge(nodeStart forwardTo call)
             edge(call forwardTo nodeFinish transformed { "done" })
         }
-        for (destination in listOf(astra, LLModel(LLMProvider.Ollama, "fallback"))) {
+        val claude = LLModel(LLMProvider.Anthropic, "claude-opus-5-6", listOf(LLMCapability.Tools))
+        for (destination in listOf(astra, claude, LLModel(LLMProvider.Ollama, "fallback"))) {
             val calls = mutableListOf<Pair<Prompt, List<ToolDescriptor>>>()
             val executor = ModelResolvingTestExecutor(testClock, destination) { request, model, tools ->
                 assertEquals(destination, model)
@@ -1018,13 +1022,52 @@ class EventHandlerTest {
             }.use { it.run("Start", null) }
             val (sent, tools) = calls.single()
             assertEquals("Interceptor addition", (sent.messages.last().parts.single() as MessagePart.Text).text)
-            if (destination == astra) {
+            if (destination != LLModel(LLMProvider.Ollama, "fallback")) {
                 assertEquals(LLMParams.ToolChoice.None, sent.params.toolChoice)
                 assertEquals(listOf(DummyTool().descriptor.name), tools.map { it.name })
             } else {
                 assertTrue(tools.isEmpty())
             }
         }
+    }
+
+    @Test
+    fun testCallStartingEditKeepsUnpairedClaudeToolMessagesAsText() = runTest {
+        val claude = LLModel(LLMProvider.Anthropic, "claude-opus-5-6", listOf(LLMCapability.Tools))
+        val tool = DummyTool().descriptor.name
+        val history = listOf(
+            Message.User(MessagePart.Tool.Result("a", tool, "Result a"), RequestMetaInfo.create(testClock)),
+            Message.Assistant(
+                listOf(MessagePart.Reasoning(listOf("Private thinking")), MessagePart.Text("Done")),
+                ResponseMetaInfo.create(testClock),
+            ),
+        )
+        val strategy = strategy<String, String>("no-tools") {
+            val setHistory by node<String, String> { input ->
+                llm.writeSession { rewritePrompt { it.withMessages { history } } }
+                input
+            }
+            val call by nodeLLMRequestWithoutTools()
+            nodeStart then setHistory then call
+            edge(call forwardTo nodeFinish transformed { "done" })
+        }
+        val calls = mutableListOf<Pair<Prompt, List<ToolDescriptor>>>()
+        val executor = ModelResolvingTestExecutor(testClock, claude) { request, _, tools -> calls += request to tools }
+        createAgent(strategy, executor = executor, model = claude, toolRegistry = ToolRegistry { tool(DummyTool()) }) {
+            handleEvents {
+                onLLMCallStarting { event ->
+                    val llm = event.context.llm
+                    llm.prompt = Prompt.build(llm.prompt) { user("Interceptor addition") }
+                }
+            }
+        }.use { it.run("Start", null) }
+
+        val (sent, tools) = calls.single()
+        val parts = sent.messages.flatMap { it.parts }
+        assertTrue(tools.isEmpty())
+        assertTrue(parts.none { it is MessagePart.Tool || it is MessagePart.Reasoning })
+        assertTrue(parts.any { it is MessagePart.Text && "Result a" in it.text })
+        assertEquals("Interceptor addition", (parts.last() as MessagePart.Text).text)
     }
 
     //region Private Methods

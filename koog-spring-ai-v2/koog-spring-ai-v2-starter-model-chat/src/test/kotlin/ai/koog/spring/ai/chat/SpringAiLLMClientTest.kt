@@ -11,16 +11,20 @@ import ai.koog.prompt.llm.LLModel
 import ai.koog.prompt.message.Message
 import ai.koog.prompt.message.MessagePart
 import ai.koog.prompt.message.RequestMetaInfo
+import ai.koog.prompt.message.ResponseMetaInfo
 import ai.koog.prompt.params.LLMParams
 import ai.koog.prompt.streaming.StreamFrame
 import ai.koog.utils.time.KoogClock
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.springframework.ai.chat.messages.AssistantMessage
+import org.springframework.ai.chat.messages.ToolResponseMessage
+import org.springframework.ai.chat.messages.UserMessage
 import org.springframework.ai.chat.metadata.ChatGenerationMetadata
 import org.springframework.ai.chat.metadata.ChatResponseMetadata
 import org.springframework.ai.chat.metadata.Usage
@@ -206,6 +210,55 @@ class SpringAiLLMClientTest {
         client.execute(prompt, testModel, tools)
 
         assertTrue(capturedPrompt?.options is ToolCallingChatOptions)
+    }
+
+    @Test
+    fun testDeniedToolsAreOmittedAndDescribedAsText() = runBlocking {
+        val captured = mutableListOf<SpringPrompt>()
+        val client = SpringAiLLMClient.builder().chatModel(object : ChatModel {
+            override fun call(prompt: SpringPrompt): ChatResponse {
+                captured += prompt
+                return ChatResponse(listOf(Generation(AssistantMessage("ok"))))
+            }
+
+            override fun stream(prompt: SpringPrompt): Flux<ChatResponse> {
+                captured += prompt
+                return Flux.just(ChatResponse(listOf(Generation(AssistantMessage("ok")))))
+            }
+
+            override fun getOptions(): ChatOptions = ToolCallingChatOptions.builder().build()
+        }).build()
+        val history = listOf(
+            Message.User("Look it up", requestMeta()),
+            Message.Assistant(
+                listOf(MessagePart.Tool.Call("call-1", "my_tool", """{"arg":"x"}""")),
+                ResponseMetaInfo.Empty,
+            ),
+            Message.User(listOf(MessagePart.Tool.Result("call-1", "my_tool", "found")), requestMeta()),
+        )
+        val tools = listOf(ToolDescriptor("my_tool", "A tool"))
+        val allowed = Prompt(history, "allowed", LLMParams())
+        val denied = Prompt(history, "denied", LLMParams(toolChoice = LLMParams.ToolChoice.None))
+
+        client.execute(denied, testModel, tools)
+        client.executeStreaming(denied, testModel, tools).toList()
+        client.execute(allowed, testModel, tools)
+
+        val (executed, streamed, normal) = captured
+        for (sent in listOf(executed, streamed)) {
+            val callbacks = (sent.options as? ToolCallingChatOptions)?.toolCallbacks.orEmpty()
+            assertTrue(callbacks.isEmpty())
+            val (question, call, result) = sent.instructions
+            assertEquals("Look it up", question.text)
+            assertFalse((call as AssistantMessage).hasToolCalls())
+            assertEquals("""{"tool_call_id":"call-1","tool_name":"my_tool","tool_args":{"arg":"x"}}""", call.text)
+            assertTrue(result is UserMessage)
+            assertEquals("""{"tool_call_id":"call-1","tool_name":"my_tool","tool_result":"found"}""", result.text)
+        }
+        assertEquals(1, (normal.options as? ToolCallingChatOptions)?.toolCallbacks.orEmpty().size)
+        assertTrue((normal.instructions[1] as AssistantMessage).hasToolCalls())
+        assertTrue(normal.instructions[2] is ToolResponseMessage)
+        assertEquals(history, denied.messages)
     }
 
     @Test

@@ -41,28 +41,54 @@ import kotlin.test.Test
 
 class AnthropicVertexLLMClientTest {
     @Test
-    fun testVersionedFableUsesSemanticModelRestrictions() {
-        val fable = AnthropicModels.Fable_5_2
-        val client = AnthropicVertexLLMClient(
-            AnthropicVertexClientSettings(projectId, location, mapOf(fable to "claude-fable-5-2@fixture")),
-            RecordingAnthropicVertexHttpClient(),
-        )
-        for (stream in listOf(false, true)) {
-            val prefill = Prompt.build("prefill") {
-                user("Hello")
-                assistant("Hello")
+    fun testVersionedDeploymentsUseSemanticModelRestrictions() {
+        for (model in listOf(AnthropicModels.Fable_5_2, AnthropicModels.Opus_5_6)) {
+            val client = AnthropicVertexLLMClient(
+                AnthropicVertexClientSettings(projectId, location, mapOf(model to "${model.id}@fixture")),
+                RecordingAnthropicVertexHttpClient(),
+            )
+            for (stream in listOf(false, true)) {
+                val prefill = Prompt.build("prefill") {
+                    user("Hello")
+                    assistant("Hello")
+                }
+                shouldThrow<IllegalArgumentException> {
+                    client.createAnthropicRequest(prefill, emptyList(), model, stream)
+                }.message shouldContain "assistant prefill"
+                val forced = Prompt.build("forced", LLMParams(toolChoice = LLMParams.ToolChoice.Required)) { user("Hello") }
+                shouldThrow<IllegalArgumentException> {
+                    client.createAnthropicRequest(forced, emptyList(), model, stream)
+                }.message shouldContain "forced tool choice"
+                val sampling = Prompt.build("sampling", AnthropicParams(topP = 0.4)) { user("Hello") }
+                val body = Json.parseToJsonElement(client.createAnthropicRequest(sampling, emptyList(), model, stream)).jsonObject
+                body.containsKey("top_p") shouldBe false
             }
-            shouldThrow<IllegalArgumentException> {
-                client.createAnthropicRequest(prefill, emptyList(), fable, stream)
-            }.message shouldContain "assistant prefill"
-            val forced = Prompt.build("forced", LLMParams(toolChoice = LLMParams.ToolChoice.Required)) { user("Hello") }
-            shouldThrow<IllegalArgumentException> {
-                client.createAnthropicRequest(forced, emptyList(), fable, stream)
-            }.message shouldContain "forced tool choice"
-            val sampling = Prompt.build("sampling", AnthropicParams(topP = 0.4)) { user("Hello") }
-            val body = Json.parseToJsonElement(client.createAnthropicRequest(sampling, emptyList(), fable, stream)).jsonObject
-            body.containsKey("top_p") shouldBe false
         }
+    }
+
+    @Test
+    fun testOpus56SchemaEnforcementFailureReachesTheCaller() = runTest {
+        val opus = AnthropicModels.Opus_5_6
+        val reason = "schema_enforcement_failed"
+        val transport = RecordingAnthropicVertexHttpClient(
+            streams = ArrayDeque(
+                listOf(
+                    listOf(
+                        """{"type":"message_delta","delta":{"stop_reason":"$reason"},"usage":{"output_tokens":5}}""",
+                        """{"type":"message_stop"}""",
+                    ),
+                ),
+            ),
+            postResponse = """{"id":"msg","type":"message","role":"assistant","model":"${opus.id}","content":[],"stop_reason":"$reason"}""",
+        )
+        val client = AnthropicVertexLLMClient(
+            AnthropicVertexClientSettings(projectId, location, mapOf(opus to opus.id)),
+            transport,
+        )
+        val prompt = Prompt.build("schema-failure") { user("Return JSON") }
+
+        client.execute(prompt, opus).finishReason shouldBe reason
+        client.executeStreaming(prompt, opus).toList().filterIsInstance<StreamFrame.End>().single().finishReason shouldBe reason
     }
 
     @Test
@@ -136,6 +162,23 @@ class AnthropicVertexLLMClientTest {
             .getValue("cache_control").jsonObject
 
         cacheControl.getValue("ttl").jsonPrimitive.content shouldBe "1h"
+    }
+
+    @Test
+    fun testVertexRequestsMarkSystemPromptAndLatestMessage() {
+        val client = vertexClient(RecordingAnthropicVertexHttpClient())
+        val prompt = Prompt.build("vertex-system-cache") {
+            system("Instructions")
+            user("Hello")
+        }
+
+        for (stream in listOf(false, true)) {
+            val request = Json.parseToJsonElement(client.createAnthropicRequest(prompt, emptyList(), model, stream)).jsonObject
+            val message = request.getValue("messages").jsonArray.single().jsonObject.getValue("content").jsonArray.single()
+            for (block in listOf(request.getValue("system").jsonArray.single(), message)) {
+                block.jsonObject.getValue("cache_control").jsonObject.getValue("type").jsonPrimitive.content shouldBe "ephemeral"
+            }
+        }
     }
 
     @Test

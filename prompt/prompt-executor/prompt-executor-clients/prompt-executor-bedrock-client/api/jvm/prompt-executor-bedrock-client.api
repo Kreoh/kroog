@@ -252,6 +252,7 @@ public final class ai/koog/prompt/executor/clients/bedrock/BedrockModels : ai/ko
 	public final fun getAnthropicClaude4_6Sonnet ()Lai/koog/prompt/llm/LLModel;
 	public final fun getAnthropicClaude55Opus ()Lai/koog/prompt/llm/LLModel;
 	public final fun getAnthropicClaude55Sonnet ()Lai/koog/prompt/llm/LLModel;
+	public final fun getAnthropicClaude56Opus ()Lai/koog/prompt/llm/LLModel;
 	public final fun getAnthropicClaude5Opus ()Lai/koog/prompt/llm/LLModel;
 	public final fun getAnthropicClaude5Sonnet ()Lai/koog/prompt/llm/LLModel;
 	public final fun getAnthropicClaudeFable5 ()Lai/koog/prompt/llm/LLModel;

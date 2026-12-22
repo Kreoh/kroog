@@ -16,7 +16,7 @@ class LatestModelCatalogueTest {
     fun testLatestModelsResolveWithoutProviderClientRegistration() {
         val ids = setOf(
             "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol",
-            "claude-opus-5-5", "claude-sonnet-5-5", "gemini-3.8-flash",
+            "claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-5", "gemini-3.8-flash",
             "deepseek-flash", "deepseek-v4-pro",
             "gemma-4-31b", "gemma-4-26b-a4b", "gemma-4-e2b",
             "nova-2-multimodal-embeddings",
@@ -60,7 +60,7 @@ class LatestModelCatalogueTest {
 
     @Test
     fun testClaudeProfilesWithMandatoryThinking() {
-        listOf("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2").forEach { id ->
+        listOf("claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-5", "claude-fable-5-2").forEach { id ->
             val model = assertNotNull(ModelCatalogue.find(id))
             assertEquals(ModelPublisher.ANTHROPIC, model.publisher)
             assertEquals(1_000_000, model.maxInputTokens)
@@ -366,13 +366,15 @@ class LatestModelCatalogueTest {
     }
 
     @Test
-    fun testFableDirectMessagesRoute() {
-        val direct = assertNotNull(ModelCatalogue.find("claude-fable-5-2", ProviderApi.ANTHROPIC_MESSAGES))
-        assertEquals(128_000L, direct.maxOutputTokens)
-        assertTrue(ProviderApi.ANTHROPIC_MESSAGES in direct.temperature.omittedProviderApis)
-        assertTrue(direct.structuredOutput)
-        assertFalse(direct.hostedExecution)
-        assertNull(ModelCatalogue.find(direct.id, ProviderApi.GEMINI_GENERATE_CONTENT))
+    fun testClaudeDirectMessagesRoute() {
+        for (id in listOf("claude-fable-5-2", "claude-opus-5-6")) {
+            val direct = assertNotNull(ModelCatalogue.find(id, ProviderApi.ANTHROPIC_MESSAGES))
+            assertEquals(128_000L, direct.maxOutputTokens)
+            assertTrue(ProviderApi.ANTHROPIC_MESSAGES in direct.temperature.omittedProviderApis)
+            assertTrue(direct.structuredOutput)
+            assertFalse(direct.hostedExecution)
+            assertNull(ModelCatalogue.find(direct.id, ProviderApi.GEMINI_GENERATE_CONTENT))
+        }
     }
 
     private fun efforts(model: ModelCatalogueEntry): Set<String> =

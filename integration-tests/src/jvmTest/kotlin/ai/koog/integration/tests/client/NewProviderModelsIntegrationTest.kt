@@ -117,6 +117,11 @@ class NewProviderModelsIntegrationTest {
     }
 
     @Test
+    fun integration_testBedrockRuntimeOpus56() = runTest(timeout = 240.seconds) {
+        checkRuntime(BedrockModels.AnthropicClaude56Opus)
+    }
+
+    @Test
     fun integration_testBedrockRuntimeSonnet55() = runTest(timeout = 240.seconds) {
         checkRuntime(BedrockModels.AnthropicClaude55Sonnet)
     }

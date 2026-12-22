@@ -18,6 +18,22 @@ Opus uses adaptive thinking with medium effort by default. Sonnet defaults to hi
 
 See the [Opus specification](https://platform.claude.com/docs/en/models/opus-5-5/overview) and [Sonnet specification](https://platform.claude.com/docs/en/models/sonnet-5-5/overview).
 
+### Claude Opus 5.6
+
+`AnthropicModels.Opus_5_6` has the same limits, capabilities and request restrictions as Opus 5.5, including always-on adaptive thinking with medium effort by default. Input costs $4 and output costs $20 per million tokens. No other model can read its reasoning, so the client omits those blocks when a conversation moves to another model.
+
+Keep the system prompt, tools and earlier messages unchanged while replaying its reasoning. The provider returns a 400 error if they differ from the request that produced it, including when a later request omits the tools. To disable tools for one turn, keep the definitions and set `LLMParams.ToolChoice.None`. `requestLLMWithoutTools` does this for every Claude model that supports tools.
+
+The direct API requires 30-day data retention unless the organisation is approved for zero data retention. Vertex AI requires data sharing with Anthropic to be enabled for this model.
+
+Structured output rejects schema keywords outside JSON Schema. Use `AnthropicStandardJsonSchemaGenerator`, which `executeStructured` selects by default. `AnthropicBasicJsonSchemaGenerator` writes `nullable` for nullable properties, and Opus 5.6 rejects that keyword. On the direct API and Vertex AI, a response that cannot match the schema has the finish reason `schema_enforcement_failed`. Check for it before parsing the output.
+
+See the [Opus 5.6 specification](https://platform.claude.com/docs/en/models/opus-5-6/overview) and [migration guide](https://platform.claude.com/docs/en/models/opus-5-6/migration-guide).
+
+### Prompt caching
+
+Each request places automatic five-minute cache markers on the latest user or assistant content and at the end of the system prompt. The second marker keeps tools and system instructions cached when the message history is rewritten. Claude accepts four markers per request. Explicit markers count towards that limit, and the latest message takes the last free one. The client omits the automatic system marker when the system prompt already has an explicit marker or a one-hour marker follows it.
+
 | Model              | Speed           | Context | Input Support     | Output Support                | Pricing (per 1M tokens) |
 |--------------------|-----------------|---------|-------------------|-------------------------------|-------------------------|
 | Claude Fable 5.1   | Moderate        | 1M      | Text, Images, PDF | Text, Tools, Structured (JSON)| See provider pricing    |

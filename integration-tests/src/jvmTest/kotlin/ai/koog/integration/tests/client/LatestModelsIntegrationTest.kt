@@ -101,6 +101,11 @@ class LatestModelsIntegrationTest {
     }
 
     @Test
+    fun integration_testAnthropicOpus56() = runTest(timeout = 180.seconds) {
+        checkAnthropic(AnthropicModels.Opus_5_6)
+    }
+
+    @Test
     fun integration_testAnthropicSonnet55() = runTest(timeout = 180.seconds) {
         checkAnthropic(AnthropicModels.Sonnet_5_5)
     }
@@ -131,6 +136,11 @@ class LatestModelsIntegrationTest {
     @Test
     fun integration_testVertexAnthropicOpus55() = runTest(timeout = 180.seconds) {
         checkVertexAnthropic(AnthropicModels.Opus_5_5)
+    }
+
+    @Test
+    fun integration_testVertexAnthropicOpus56() = runTest(timeout = 180.seconds) {
+        checkVertexAnthropic(AnthropicModels.Opus_5_6)
     }
 
     @Test

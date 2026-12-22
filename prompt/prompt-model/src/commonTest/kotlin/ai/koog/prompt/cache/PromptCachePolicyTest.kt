@@ -291,4 +291,111 @@ internal class PromptCachePolicyTest {
             )
         }
     }
+
+    private val fiveMinutes = PromptCacheControl(cacheable = true, ttl = PromptCacheTtl.FiveMinutes)
+    private val oneHour = PromptCacheControl(cacheable = true, ttl = PromptCacheTtl.OneHour)
+
+    private fun system(vararg parts: MessagePart.Text) = Message.System(parts.toList(), RequestMetaInfo.Empty)
+
+    private fun user(text: String, control: CacheControl? = null) = Message.User(text, RequestMetaInfo.Empty, control)
+
+    private fun Prompt.controls(): List<List<CacheControl?>> = messages.map { message -> message.parts.map { it.cacheControl } }
+
+    @Test
+    fun testRequestViewMarksLastEligibleSystemPartAlongsideRollingMarker() {
+        val prompt = Prompt(
+            listOf(
+                system(MessagePart.Text("first")),
+                user("question"),
+                system(MessagePart.Text("second"), MessagePart.Text("last"), MessagePart.Text(" ")),
+                Message.Assistant("answer", ResponseMetaInfo.Empty),
+                user("follow-up"),
+            ),
+            "system",
+        )
+
+        val requestView = PromptCachePolicy.requestView(prompt)
+
+        assertEquals(
+            listOf(listOf(null), listOf(null), listOf(null, fiveMinutes, null), listOf(null), listOf(fiveMinutes)),
+            requestView.controls(),
+        )
+        assertTrue(prompt.controls().flatten().all { it == null })
+    }
+
+    @Test
+    fun testRollingMarkerTakesPriorityOverSystemMarkerForCapacity() {
+        val prompt = Prompt(listOf(system(MessagePart.Text("system")), user("latest")), "capacity")
+        val expected = mapOf(
+            2 to listOf(listOf(fiveMinutes), listOf(fiveMinutes)),
+            3 to listOf(listOf(null), listOf(fiveMinutes)),
+            4 to listOf(listOf(null), listOf(null)),
+        )
+
+        for ((used, controls) in expected) {
+            val requestView = PromptCachePolicy.requestView(prompt, List(used) { PromptCacheTtl.FiveMinutes })
+            assertEquals(controls, requestView.controls(), "$used breakpoints already used")
+        }
+    }
+
+    @Test
+    fun testSystemMarkerAccompaniesExplicitMarkerOnLatestPart() {
+        val prompt = Prompt(listOf(system(MessagePart.Text("system")), user("latest", fiveMinutes)), "explicit-latest")
+
+        assertEquals(listOf(listOf(fiveMinutes), listOf(fiveMinutes)), PromptCachePolicy.requestView(prompt).controls())
+        assertSame(
+            prompt,
+            PromptCachePolicy.requestView(prompt, leadingBreakpoints = List(3) { PromptCacheTtl.FiveMinutes }),
+        )
+    }
+
+    @Test
+    fun testExplicitSystemMarkerSuppressesAutomaticSystemMarker() {
+        val prompt = Prompt(
+            listOf(system(MessagePart.Text("cached", oneHour), MessagePart.Text("volatile")), user("latest")),
+            "explicit-system",
+        )
+
+        assertEquals(
+            listOf(listOf(oneHour, null), listOf(fiveMinutes)),
+            PromptCachePolicy.requestView(prompt).controls(),
+        )
+    }
+
+    @Test
+    fun testSystemMarkerIsOmittedBeforeLaterOneHourMarkers() {
+        val withOneHourMessage = Prompt(
+            listOf(system(MessagePart.Text("system")), user("cached", oneHour), user("latest")),
+            "one-hour-message",
+        )
+        assertEquals(
+            listOf(listOf(null), listOf(oneHour), listOf(fiveMinutes)),
+            PromptCachePolicy.requestView(withOneHourMessage).controls(),
+        )
+
+        val prompt = Prompt(listOf(system(MessagePart.Text("system")), user("latest")), "one-hour-request")
+        assertSame(prompt, PromptCachePolicy.requestView(prompt, emptyList(), listOf(PromptCacheTtl.OneHour)))
+        assertEquals(
+            listOf(listOf(fiveMinutes), listOf(fiveMinutes)),
+            PromptCachePolicy.requestView(prompt, listOf(PromptCacheTtl.OneHour)).controls(),
+            "One-hour tool markers precede the system prompt",
+        )
+    }
+
+    @Test
+    fun testAutomaticMarkersCanBeDisabled() {
+        val prompt = Prompt(listOf(system(MessagePart.Text("system")), user("latest")), "disabled")
+        fun view(rolling: Boolean, system: Boolean) = PromptCachePolicy.requestView(
+            prompt = prompt,
+            leadingBreakpoints = emptyList(),
+            trailingBreakpoints = emptyList(),
+            automaticBreakpoint = rolling,
+            automaticSystemBreakpoint = system,
+            metadata = { it as? PromptCacheControl },
+        )
+
+        assertSame(prompt, PromptCachePolicy.requestView(prompt, automaticBreakpoint = false))
+        assertSame(prompt, view(rolling = false, system = true))
+        assertEquals(listOf(listOf(null), listOf(fiveMinutes)), view(rolling = true, system = false).controls())
+    }
 }

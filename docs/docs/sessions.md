@@ -251,8 +251,10 @@ The most common methods for making LLM requests are:
 
 1. `requestLLM()`: makes a request to the LLM with the current prompt and tools, returning a response.
 
-2. `requestLLMWithoutTools()`: makes a request to the LLM with the current prompt but without any tools, returning a
-   single response.
+2. `requestLLMWithoutTools()`: makes a request to the LLM with the current prompt and tool calls disabled, returning a
+   single response. Requests to Claude, and to OpenAI Responses models with tool choice support, keep the tool definitions
+   so that the provider can reuse its prompt cache. Requests to other models omit them. If a tool call in the history has
+   no result, or a result has no call, Claude receives the tool messages as text, without definitions or reasoning.
 
 3. `requestLLMForceOneTool()`: makes a request to the LLM with the current prompt and tools, forcing the use of one tool.
 

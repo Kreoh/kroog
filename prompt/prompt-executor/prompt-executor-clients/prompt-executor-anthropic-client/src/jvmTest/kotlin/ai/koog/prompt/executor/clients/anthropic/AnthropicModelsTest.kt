@@ -1,5 +1,6 @@
 package ai.koog.prompt.executor.clients.anthropic
 
+import ai.koog.agents.core.tools.ToolDescriptor
 import ai.koog.prompt.dsl.prompt
 import ai.koog.prompt.executor.clients.anthropic.models.AnthropicEffort
 import ai.koog.prompt.executor.clients.anthropic.models.AnthropicMessageRequest
@@ -13,7 +14,9 @@ import io.kotest.matchers.collections.shouldContain
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -52,6 +55,7 @@ class AnthropicModelsTest {
             AnthropicModels.Opus_4_7,
             AnthropicModels.Opus_4_8,
             AnthropicModels.Opus_5,
+            AnthropicModels.Opus_5_6,
         )
 
         modelsWithSchema.forEach { model ->
@@ -154,7 +158,7 @@ class AnthropicModelsTest {
     @Test
     fun testMandatoryThinkingProfilesAndCompatibleRequests() {
         val client = AnthropicLLMClient(apiKey = "unused")
-        listOf(AnthropicModels.Opus_5_5, AnthropicModels.Sonnet_5_5, AnthropicModels.Fable_5_2).forEach { model ->
+        listOf(AnthropicModels.Opus_5_5, AnthropicModels.Opus_5_6, AnthropicModels.Sonnet_5_5, AnthropicModels.Fable_5_2).forEach { model ->
             assertEquals(1_000_000, model.contextLength)
             assertEquals(128_000, model.maxOutputTokens)
             assertEquals(model.id, DEFAULT_ANTHROPIC_MODEL_VERSIONS_MAP[model])
@@ -193,13 +197,15 @@ class AnthropicModelsTest {
             }
         }
         assertEquals("claude-opus-5-5", AnthropicModels.Opus_5_5.id)
+        assertEquals("claude-opus-5-6", AnthropicModels.Opus_5_6.id)
+        assertEquals(AnthropicModels.Opus_5_5.capabilities, AnthropicModels.Opus_5_6.capabilities)
         assertEquals("claude-sonnet-5-5", AnthropicModels.Sonnet_5_5.id)
     }
 
     @Test
     fun testMandatoryThinkingModelsRejectUnsupportedTypedAndRawRequests() {
         val client = AnthropicLLMClient(apiKey = "unused")
-        listOf(AnthropicModels.Opus_5_5, AnthropicModels.Sonnet_5_5, AnthropicModels.Fable_5_2).forEach { model ->
+        listOf(AnthropicModels.Opus_5_5, AnthropicModels.Opus_5_6, AnthropicModels.Sonnet_5_5, AnthropicModels.Fable_5_2).forEach { model ->
             val invalid = listOf(
                 AnthropicParams(thinking = AnthropicThinking.Disabled()),
                 AnthropicParams(thinking = AnthropicThinking.Enabled(1024)),
@@ -253,6 +259,34 @@ class AnthropicModelsTest {
                     model,
                     false
                 )
+            }
+        }
+    }
+
+    @Test
+    fun testNoneToolChoiceIsSentOnlyWithTools() {
+        val client = AnthropicLLMClient(apiKey = "unused")
+        val denied = prompt("denied", params = AnthropicParams(toolChoice = LLMParams.ToolChoice.None)) { user("Hello") }
+        fun request(tools: List<ToolDescriptor>) =
+            Json.parseToJsonElement(client.createAnthropicRequest(denied, tools, AnthropicModels.Opus_5_6, false)).jsonObject
+
+        val withTools = request(listOf(ToolDescriptor("lookup", "Look up a record")))
+        assertEquals(1, withTools.getValue("tools").jsonArray.size)
+        assertEquals("none", withTools.getValue("tool_choice").jsonObject.getValue("type").jsonPrimitive.content)
+        assertFalse("tool_choice" in request(emptyList()))
+    }
+
+    @Test
+    fun testOpusRejectsBetweenToolsThinking() {
+        val client = AnthropicLLMClient(apiKey = "unused")
+        val params = AnthropicParams(
+            additionalProperties = mapOf(
+                "thinking" to buildJsonObject { put("type", JsonPrimitive("between_tools")) },
+            ),
+        )
+        listOf(AnthropicModels.Opus_5_5, AnthropicModels.Opus_5_6).forEach { model ->
+            assertFailsWith<IllegalArgumentException> {
+                client.createAnthropicRequest(prompt("between-tools", params = params) { user("Hello") }, emptyList(), model, false)
             }
         }
     }
@@ -437,6 +471,7 @@ class AnthropicModelsTest {
             AnthropicModels.Fable_5_1,
             AnthropicModels.Fable_5_2,
             AnthropicModels.Opus_5,
+            AnthropicModels.Opus_5_6,
         )
 
         models.forEach { model ->

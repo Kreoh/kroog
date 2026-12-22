@@ -47,8 +47,12 @@ public enum class ReasoningReplayFormat {
      * Select reasoning for this request without modifying stored history. On older turns, explicit model IDs,
      * signed replay blocks and Responses item IDs still constrain the destination. Ambiguous legacy values
      * retain the caller-managed contract. Summaries remain attached to their native Responses item.
+     *
+     * Returns `null` when nothing is left to send. This includes messages stored without parts, which a model can
+     * produce by ending a turn with no content and which providers reject on replay.
      */
     public fun requestView(message: Message.Assistant, model: LLModel): Message.Assistant? {
+        if (message.parts.isEmpty()) return null
         if (message.parts.none { it is MessagePart.Reasoning }) return message
         val origin = (message.metaInfo.metadata?.get("reasoningReplayFormat") as? JsonPrimitive)?.content
         val sourceModel = message.metaInfo.modelId

@@ -13,6 +13,18 @@ large system prompts, or fixed tool definitions.
 
 Koog supports prompt caching control for **Anthropic** and **Amazon Bedrock**.
 
+For Claude, Koog also adds five-minute markers without any configuration: one on the latest user or assistant content, and
+one at the end of the system prompt. The second keeps tools and system instructions cached when the message history is
+rewritten, for example by [history compression](../../history-compression.md). Explicit markers count towards Claude's limit
+of four per request. When only one is left, the latest message receives it. Koog omits the automatic system marker if the
+system prompt already has an explicit marker or a one-hour marker follows it.
+
+To keep tools and system instructions cached while disabling tools for one turn, use `requestLLMWithoutTools()` or set
+`LLMParams.ToolChoice.None`. Anthropic documents that a changed tool choice invalidates cached messages, so do not rely on
+reading them on such a turn, although live requests on Bedrock have done so.
+Removing the tool definitions changes the start of the prompt and loses the cache. `requestLLMWithoutTools()` still has to
+remove them for Claude when the history separates a tool call from its result, because Claude rejects such a request.
+
 ## Anthropic
 
 Anthropic supports two complementary approaches to prompt caching.

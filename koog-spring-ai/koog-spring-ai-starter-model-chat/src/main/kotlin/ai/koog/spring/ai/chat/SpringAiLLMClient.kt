@@ -21,6 +21,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.reactive.asFlow
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.slf4j.LoggerFactory
 import org.springframework.ai.chat.model.ChatModel
 import org.springframework.ai.chat.model.ChatResponse
@@ -300,10 +304,45 @@ public class SpringAiLLMClient(
         model: LLModel,
         tools: List<ToolDescriptor>
     ): SpringPrompt {
-        val springMessages = koogMessageToSpringMessage(prompt.messages)
-        val chatOptions: ChatOptions = buildChatOptions(prompt.params, model, tools)
+        // Spring AI's portable options cannot deny tool calls, so a request which denies them omits the definitions.
+        val denyTools = tools.isNotEmpty() && prompt.params.toolChoice == LLMParams.ToolChoice.None
+        val messages = if (denyTools) prompt.messages.map { it.withToolsAsText() } else prompt.messages
+        val springMessages = koogMessageToSpringMessage(messages)
+        val chatOptions: ChatOptions = buildChatOptions(prompt.params, model, if (denyTools) emptyList() else tools)
         return SpringPrompt(springMessages, chatOptions)
     }
+
+    /** Describes tool calls and results as JSON text, because providers can reject them without tool definitions. */
+    private fun Message.withToolsAsText(): Message = when (this) {
+        is Message.System -> this
+        is Message.User -> copy(
+            parts = parts.map { part ->
+                if (part is MessagePart.Tool.Result) {
+                    toolText(part.id, part.tool, "tool_result", JsonPrimitive(part.output))
+                } else {
+                    part
+                }
+            }
+        )
+        is Message.Assistant -> copy(
+            parts = parts.map { part ->
+                if (part is MessagePart.Tool.Call) {
+                    val args = runCatching { part.argsJson }.getOrElse { JsonPrimitive(part.args) }
+                    toolText(part.id, part.tool, "tool_args", args)
+                } else {
+                    part
+                }
+            }
+        )
+    }
+
+    private fun toolText(id: String?, tool: String, field: String, value: JsonElement) = MessagePart.Text(
+        buildJsonObject {
+            id?.let { put("tool_call_id", it) }
+            put("tool_name", tool)
+            put(field, value)
+        }.toString()
+    )
 
     private fun buildChatOptions(
         params: LLMParams,

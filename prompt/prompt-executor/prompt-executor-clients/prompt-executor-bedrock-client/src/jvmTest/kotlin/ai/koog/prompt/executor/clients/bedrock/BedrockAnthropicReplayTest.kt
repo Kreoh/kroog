@@ -5,12 +5,14 @@ import ai.koog.prompt.Prompt
 import ai.koog.prompt.dsl.prompt
 import ai.koog.prompt.executor.clients.ImageInputException
 import ai.koog.prompt.executor.clients.LLMClientException
+import ai.koog.prompt.executor.clients.ReasoningReplayFormat
 import ai.koog.prompt.executor.clients.anthropic.AnthropicModels
 import ai.koog.prompt.executor.clients.anthropic.AnthropicVertexClientSettings
 import ai.koog.prompt.executor.clients.anthropic.AnthropicVertexLLMClient
 import ai.koog.prompt.executor.clients.bedrock.converse.BedrockConverseConverters
 import ai.koog.prompt.executor.clients.bedrock.modelfamilies.anthropic.BedrockAnthropicClaudeSerialization
 import ai.koog.prompt.executor.clients.bedrock.util.JsonDocumentConverters
+import ai.koog.prompt.llm.LLModel
 import ai.koog.prompt.message.AttachmentContent
 import ai.koog.prompt.message.AttachmentSource
 import ai.koog.prompt.message.ClientManagedPresentationReplayException
@@ -59,10 +61,12 @@ import aws.sdk.kotlin.services.bedrockruntime.model.Message as BedrockMessage
 
 class BedrockAnthropicReplayTest {
     @Test
-    fun testFable52BedrockProfilesEnforceRequestRestrictions() {
-        for (prefix in listOf("us", "global")) {
-            val model = BedrockModels.AnthropicClaudeFable5_2.copy(id = "$prefix.anthropic.claude-fable-5-2")
-            val userPrompt = prompt("fable") { user("Hello") }
+    fun testAdaptiveThinkingProfilesEnforceRequestRestrictions() {
+        val profiles = listOf(BedrockModels.AnthropicClaudeFable5_2, BedrockModels.AnthropicClaude56Opus)
+        for (model in profiles.flatMap { profile ->
+            listOf("us", "global").map { profile.copy(id = "$it.anthropic.${profile.id.substringAfter("anthropic.")}") }
+        }) {
+            val userPrompt = prompt("restrictions") { user("Hello") }
             val prefill = prompt("prefill") {
                 user("Hello")
                 assistant("Answer:")
@@ -74,6 +78,7 @@ class BedrockAnthropicReplayTest {
             }
             for (raw in listOf(
                 """{"thinking":{"type":"disabled"}}""",
+                """{"thinking":{"type":"between_tools"}}""",
                 """{"thinking":{"type":"adaptive","budget_tokens":1024}}""",
                 """{"tool_choice":{"type":"tool","name":"lookup"}}""",
             )) {
@@ -90,6 +95,72 @@ class BedrockAnthropicReplayTest {
             )
             assertEquals(null, request.inferenceConfig?.temperature)
             assertEquals(mapOf("thinking" to fields.getValue("thinking")), JsonDocumentConverters.convertToJsonElement(request.additionalModelRequestFields).jsonObject)
+        }
+    }
+
+    @Test
+    fun testOpus56ReasoningReplaysAcrossDeploymentsOfTheSameModelOnly() {
+        val turn = Message.Assistant(
+            listOf(
+                MessagePart.Reasoning("thought", replay = listOf(MessagePart.ReasoningReplay.Signed("thought", "sig"))),
+                MessagePart.Text("answer"),
+            ),
+            ResponseMetaInfo.Empty,
+        )
+        val history = Prompt(
+            listOf(
+                Message.User("Hello", RequestMetaInfo.Empty),
+                ReasoningReplayFormat.ANTHROPIC.record(turn, AnthropicModels.Opus_5_6),
+                Message.User("Continue", RequestMetaInfo.Empty),
+            ),
+            "opus-replay",
+        )
+
+        fun converseReplay(model: LLModel) = BedrockConverseConverters.createConverseRequest(history, model, emptyList())
+            .messages.orEmpty()[1].content.any { it is ContentBlock.ReasoningContent }
+
+        fun invokeReplay(model: LLModel) = bedrockJson.encodeToJsonElement(
+            BedrockAnthropicClaudeSerialization.createAnthropicRequest(history, model, emptyList())
+        ).jsonObject.getValue("messages").jsonArray[1].jsonObject.getValue("content").jsonArray
+            .any { it.jsonObject.getValue("type").jsonPrimitive.content == "thinking" }
+
+        val opus56 = BedrockModels.AnthropicClaude56Opus
+        for (model in listOf(opus56, opus56.copy(id = "us.anthropic.claude-opus-5-6"))) {
+            assertTrue(converseReplay(model), model.id)
+            assertTrue(invokeReplay(model), model.id)
+        }
+        for (model in listOf(BedrockModels.AnthropicClaude55Opus, BedrockModels.AnthropicClaudeFable5_2)) {
+            assertFalse(converseReplay(model), model.id)
+            assertFalse(invokeReplay(model), model.id)
+        }
+    }
+
+    @Test
+    fun testEmptyAssistantMessageIsOmittedFromRequests() {
+        val first = Message.User("First", RequestMetaInfo.Empty)
+        val empty = Message.Assistant(emptyList(), ResponseMetaInfo.Empty)
+        val second = Message.User("Second", RequestMetaInfo.Empty)
+        val model = BedrockModels.AnthropicClaude56Opus
+        // A trailing empty message is not a prefill, which Opus 5.6 would reject.
+        for ((messages, expected) in listOf(
+            listOf(first, empty, second) to listOf("First", "Second"),
+            listOf(first, empty) to listOf("First"),
+        )) {
+            val prompt = Prompt(messages, "empty-turn")
+            val converse = BedrockConverseConverters.createConverseRequest(prompt, model, emptyList()).messages.orEmpty()
+            assertEquals(List(expected.size) { ConversationRole.User }, converse.map { it.role })
+            assertEquals(expected, converse.map { assertIs<ContentBlock.Text>(it.content.first()).value })
+
+            for (request in listOf(
+                BedrockAnthropicClaudeSerialization.createAnthropicRequest(prompt, model, emptyList()),
+                BedrockAnthropicClaudeSerialization.createAnthropicRequest(prompt, emptyList()),
+            )) {
+                val turns = bedrockJson.encodeToJsonElement(request).jsonObject.getValue("messages").jsonArray
+                val texts = turns.map {
+                    it.jsonObject.getValue("content").jsonArray.single().jsonObject.getValue("text").jsonPrimitive.content
+                }
+                assertEquals(expected, texts)
+            }
         }
     }
 
@@ -220,7 +291,7 @@ class BedrockAnthropicReplayTest {
         val calls = listOf(longId, dotted).map { MessagePart.Tool.Call(it, "lookup", "{}") }
         val prompt = Prompt(listOf(Message.Assistant(calls, ResponseMetaInfo.Empty)), "converse-ids")
 
-        fun callIds(model: ai.koog.prompt.llm.LLModel) =
+        fun callIds(model: LLModel) =
             BedrockConverseConverters.createConverseRequest(prompt, model, emptyList())
                 .messages.orEmpty().single().content.filterIsInstance<ContentBlock.ToolUse>().map { it.value.toolUseId }
 

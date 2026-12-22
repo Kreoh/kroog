@@ -9,6 +9,7 @@ import ai.koog.agents.ext.llm.choice.PromptExecutorWithChoiceSelection
 import ai.koog.agents.testing.tools.MockEnvironment
 import ai.koog.http.client.KoogHttpClient
 import ai.koog.prompt.Prompt
+import ai.koog.prompt.executor.clients.anthropic.AnthropicModels
 import ai.koog.prompt.executor.clients.openai.OpenAIModels
 import ai.koog.prompt.executor.llms.MultiLLMPromptExecutor
 import ai.koog.prompt.executor.model.PromptExecutor
@@ -16,6 +17,7 @@ import ai.koog.prompt.executor.model.PromptExecutorOperation
 import ai.koog.prompt.executor.model.ResolvedModel
 import ai.koog.prompt.executor.ollama.client.OllamaClient
 import ai.koog.prompt.executor.ollama.client.OllamaModels
+import ai.koog.prompt.llm.LLModel
 import ai.koog.prompt.message.Message
 import ai.koog.prompt.message.ResponseMetaInfo
 import ai.koog.prompt.params.LLMParams
@@ -50,7 +52,13 @@ class NoToolsFallbackTest {
     }
 
     @Test
-    fun testLlamaReceivesNoToolsWhenItReplacesUnavailableAstra() = runTest {
+    fun testLlamaReceivesNoToolsWhenItReplacesUnavailableAstraOrClaude() = runTest {
+        for (requested in listOf(OpenAIModels.Chat.GPT6_2Astra, AnthropicModels.Opus_5_6)) {
+            checkLlamaFallbackReceivesNoTools(requested)
+        }
+    }
+
+    private suspend fun checkLlamaFallbackReceivesNoTools(requested: LLModel) {
         val http = mockk<KoogHttpClient>()
         val sent = slot<String>()
         coEvery { http.post("api/chat", capture(sent), String::class, String::class, any(), any()) } returns
@@ -60,7 +68,6 @@ class NoToolsFallbackTest {
             listOf(OllamaClient(http)),
             MultiLLMPromptExecutor.FallbackPromptExecutorSettings(fallback.provider, fallback),
         )
-        val requested = OpenAIModels.Chat.GPT6_2Astra
         val params = LLMParams(additionalProperties = mapOf("tools" to JsonArray(listOf(JsonObject(emptyMap())))))
         val prompt = Prompt.build("fallback", params) { user("Finish") }
         val context = AIAgentLLMContext(
@@ -77,5 +84,6 @@ class NoToolsFallbackTest {
         val body = Json.parseToJsonElement(sent.captured).jsonObject
         assertEquals(fallback.id, body.getValue("model").jsonPrimitive.content)
         assertFalse("tools" in body)
+        assertFalse("tool_choice" in body)
     }
 }

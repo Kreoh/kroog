@@ -304,6 +304,9 @@ You can customize the compression process using the optional `strategy` paramete
 
 The framework provides several built-in strategies.
 
+If a summary request fails, is cancelled or returns no text, the summarising strategies throw an exception and restore the
+original prompt.
+
 ### WholeHistory (Default)
 
 The default strategy that compresses the entire history into one TLDR message that summarizes what has been achieved so
@@ -434,7 +437,7 @@ encrypted reasoning, reasoning replay data, raw responses, cache directives, and
 requesting or storing the summary. Ordinary text, user attachments, and complete custom-tool exchanges keep their typed
 representation. The resulting history can be sent through any Koog provider without replaying another provider's
 private state. The session's configured missing-tool conversion still applies when sending the summary request;
-by default, the request without tools describes historical tool calls and results as attributed JSON text.
+by default, tool calls and results whose definitions are absent from the request are described as attributed JSON text.
 
 The continuation prompt asks for concise context: the objective, constraints, decisions, exact facts and identifiers,
 unfinished work, and attribution to the user, assistant and tools. It distinguishes completed actions from proposals,

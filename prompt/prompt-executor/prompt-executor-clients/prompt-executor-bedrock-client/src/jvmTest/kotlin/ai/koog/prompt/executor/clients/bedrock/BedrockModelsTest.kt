@@ -88,6 +88,20 @@ class BedrockModelsTest {
     }
 
     @Test
+    fun testClaudeOpus56UsesGlobalProfileWithDirectModelCapabilities() {
+        val model = BedrockModels.AnthropicClaude56Opus
+
+        assertEquals(LLMProvider.Bedrock, model.provider)
+        assertEquals("global.anthropic.claude-opus-5-6", model.id)
+        assertEquals(AnthropicModels.Opus_5_6.capabilities, model.capabilities)
+        assertEquals(1_000_000, model.contextLength)
+        assertEquals(128_000, model.maxOutputTokens)
+        assertFalse(model.supports(LLMCapability.ToolChoice))
+        assertFalse(model.supports(LLMCapability.Temperature))
+        assertSame(model, BedrockModels.models.single { it.id == model.id })
+    }
+
+    @Test
     fun testAstraOnConverseDoesNotAdvertiseOpenAICacheBreakpoints() {
         assertFalse(BedrockModels.OpenAIGpt6Astra.supports(LLMCapability.OpenAIExplicitPromptCaching))
     }
