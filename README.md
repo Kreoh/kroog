@@ -19,6 +19,8 @@ It is Kreoh's fork of [Koog](https://github.com/JetBrains/koog), based on Koog 1
 
 Kroog also provides prompt cache policies, separate cache-read and cache-write token counts, batch embeddings and reusable skills with immutable reference files. See the [skills guide](skills/README.md) for loading skills and configuring trusted filesystem sources.
 
+Kroog `1.4.0-kroog.2` adds Claude Opus 5.6 and keeps Claude's cached tools and system prompt valid when an agent denies tools for one turn or compresses its history. See the [`1.4.0-kroog.2` release notes](CHANGELOG.md#kroog-140-kroog2).
+
 Kroog `1.4.0-kroog.1` incorporates Koog 1.4.0, adds GPT-6.3 Astra and Gemini 4 Neon, decodes reasoning text parts in OpenAI Responses streams, and reads the `reasoning` field that some OpenAI-compatible providers use for Chat Completions reasoning. See the [`1.4.0-kroog.1` release notes](CHANGELOG.md#kroog-140-kroog1).
 
 Kroog `1.3.0-kroog.10` reports OpenAI Responses status and incomplete reasons when history compression receives an empty summary. See the [revision 10 release notes](CHANGELOG.md#kroog-130-kroog10).
@@ -132,7 +134,7 @@ Kroog supports OpenAI, Anthropic, Google, Amazon Bedrock, Azure OpenAI, DeepSeek
 | DeepSeek | DeepSeek client and compatible APIs |
 | Other hosted and local models | OpenRouter, Ollama and provider-specific clients |
 
-The model table applies to `1.4.0-kroog.1`. GPT-6.3 Astra and Gemini 4 Neon were checked against the provider definitions and catalogue on 18 December 2026; the other entries reflect the review of 25 November 2026. Claude Opus 5.6 is available after `1.4.0-kroog.1` and was checked on 22 December 2026. See the [Koog 1.4.0 alignment audit](docs/upstream/koog-1.4.0-alignment.md).
+The model table applies to `1.4.0-kroog.2`. GPT-6.3 Astra and Gemini 4 Neon were checked against the provider definitions and catalogue on 18 December 2026; the other entries reflect the review of 25 November 2026. Claude Opus 5.6 was checked on 22 December 2026. See the [Koog 1.4.0 alignment audit](docs/upstream/koog-1.4.0-alignment.md).
 
 Use `ModelCatalogue.find(id, api)` to look up token limits, reasoning settings, sampling restrictions, supported MIME types, structured output and hosted execution for a specific model and API. Check shell support with `ModelCatalogue.supportsHostedShell(id, api)`. See the [model catalogue](prompt/prompt-model/src/commonMain/kotlin/ai/koog/prompt/models/ModelCatalogue.kt) for the complete list.
 

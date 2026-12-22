@@ -1,4 +1,6 @@
-# Unreleased
+# Kroog 1.4.0-kroog.2
+
+Based on Koog 1.4.0. Stable modules use `1.4.0-kroog.2` and beta modules use `1.4.0-beta-kroog.2`.
 
 ## Models
 
