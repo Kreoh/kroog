@@ -18,6 +18,7 @@ Based on Koog 1.4.0. Stable modules use `1.4.0-kroog.2` and beta modules use `1.
 
 ## Fixes
 
+- Cancelling a server-sent event stream from the Java HTTP client always ends in cancellation. The read error caused by closing the connection could previously reach the collector as a streaming failure.
 - Bedrock InvokeModel requests to Claude include the required `type` on system prompt blocks. Requests with a system prompt no longer fail with `system.0.type: Field required`.
 - Assistant messages without content, which a model can return when it ends a turn silently, are left out of later requests instead of being rejected by the provider. Stored history keeps them.
 - Structured requests to Claude leave out reasoning from turns with tools. These requests carry no tool definitions, and Opus 5.6 and Fable 5.2 reject the reasoning without them.
