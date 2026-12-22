@@ -301,6 +301,29 @@ internal class PromptCachePolicyTest {
 
     private fun Prompt.controls(): List<List<CacheControl?>> = messages.map { message -> message.parts.map { it.cacheControl } }
 
+    private fun viewWithSystemMarker(
+        prompt: Prompt,
+        leadingBreakpoints: List<PromptCacheTtl> = emptyList(),
+        trailingBreakpoints: List<PromptCacheTtl> = emptyList(),
+        rolling: Boolean = true,
+    ) = PromptCachePolicy.requestView(
+        prompt = prompt,
+        leadingBreakpoints = leadingBreakpoints,
+        trailingBreakpoints = trailingBreakpoints,
+        automaticBreakpoint = rolling,
+        automaticSystemBreakpoint = true,
+        metadata = { it as? PromptCacheControl },
+    )
+
+    @Test
+    fun testSystemMarkerIsNotAddedByDefault() {
+        val prompt = Prompt(listOf(system(MessagePart.Text("system")), user("latest")), "default")
+        val rollingOnly = listOf(listOf(null), listOf(fiveMinutes))
+
+        assertEquals(rollingOnly, PromptCachePolicy.requestView(prompt).controls())
+        assertEquals(rollingOnly, PromptCachePolicy.requestView(prompt, emptyList(), emptyList()).controls())
+    }
+
     @Test
     fun testRequestViewMarksLastEligibleSystemPartAlongsideRollingMarker() {
         val prompt = Prompt(
@@ -314,7 +337,7 @@ internal class PromptCachePolicyTest {
             "system",
         )
 
-        val requestView = PromptCachePolicy.requestView(prompt)
+        val requestView = viewWithSystemMarker(prompt)
 
         assertEquals(
             listOf(listOf(null), listOf(null), listOf(null, fiveMinutes, null), listOf(null), listOf(fiveMinutes)),
@@ -333,7 +356,7 @@ internal class PromptCachePolicyTest {
         )
 
         for ((used, controls) in expected) {
-            val requestView = PromptCachePolicy.requestView(prompt, List(used) { PromptCacheTtl.FiveMinutes })
+            val requestView = viewWithSystemMarker(prompt, List(used) { PromptCacheTtl.FiveMinutes })
             assertEquals(controls, requestView.controls(), "$used breakpoints already used")
         }
     }
@@ -342,10 +365,10 @@ internal class PromptCachePolicyTest {
     fun testSystemMarkerAccompaniesExplicitMarkerOnLatestPart() {
         val prompt = Prompt(listOf(system(MessagePart.Text("system")), user("latest", fiveMinutes)), "explicit-latest")
 
-        assertEquals(listOf(listOf(fiveMinutes), listOf(fiveMinutes)), PromptCachePolicy.requestView(prompt).controls())
+        assertEquals(listOf(listOf(fiveMinutes), listOf(fiveMinutes)), viewWithSystemMarker(prompt).controls())
         assertSame(
             prompt,
-            PromptCachePolicy.requestView(prompt, leadingBreakpoints = List(3) { PromptCacheTtl.FiveMinutes }),
+            viewWithSystemMarker(prompt, leadingBreakpoints = List(3) { PromptCacheTtl.FiveMinutes }),
         )
     }
 
@@ -358,7 +381,7 @@ internal class PromptCachePolicyTest {
 
         assertEquals(
             listOf(listOf(oneHour, null), listOf(fiveMinutes)),
-            PromptCachePolicy.requestView(prompt).controls(),
+            viewWithSystemMarker(prompt).controls(),
         )
     }
 
@@ -370,14 +393,14 @@ internal class PromptCachePolicyTest {
         )
         assertEquals(
             listOf(listOf(null), listOf(oneHour), listOf(fiveMinutes)),
-            PromptCachePolicy.requestView(withOneHourMessage).controls(),
+            viewWithSystemMarker(withOneHourMessage).controls(),
         )
 
         val prompt = Prompt(listOf(system(MessagePart.Text("system")), user("latest")), "one-hour-request")
-        assertSame(prompt, PromptCachePolicy.requestView(prompt, emptyList(), listOf(PromptCacheTtl.OneHour)))
+        assertSame(prompt, viewWithSystemMarker(prompt, emptyList(), listOf(PromptCacheTtl.OneHour)))
         assertEquals(
             listOf(listOf(fiveMinutes), listOf(fiveMinutes)),
-            PromptCachePolicy.requestView(prompt, listOf(PromptCacheTtl.OneHour)).controls(),
+            viewWithSystemMarker(prompt, listOf(PromptCacheTtl.OneHour)).controls(),
             "One-hour tool markers precede the system prompt",
         )
     }
@@ -385,17 +408,8 @@ internal class PromptCachePolicyTest {
     @Test
     fun testAutomaticMarkersCanBeDisabled() {
         val prompt = Prompt(listOf(system(MessagePart.Text("system")), user("latest")), "disabled")
-        fun view(rolling: Boolean, system: Boolean) = PromptCachePolicy.requestView(
-            prompt = prompt,
-            leadingBreakpoints = emptyList(),
-            trailingBreakpoints = emptyList(),
-            automaticBreakpoint = rolling,
-            automaticSystemBreakpoint = system,
-            metadata = { it as? PromptCacheControl },
-        )
 
         assertSame(prompt, PromptCachePolicy.requestView(prompt, automaticBreakpoint = false))
-        assertSame(prompt, view(rolling = false, system = true))
-        assertEquals(listOf(listOf(null), listOf(fiveMinutes)), view(rolling = true, system = false).controls())
+        assertSame(prompt, viewWithSystemMarker(prompt, rolling = false))
     }
 }

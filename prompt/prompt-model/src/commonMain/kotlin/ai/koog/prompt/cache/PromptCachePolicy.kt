@@ -13,14 +13,8 @@ public object PromptCachePolicy {
     public const val MAX_BREAKPOINTS: Int = 4
 
     /**
-     * Builds an immutable request view, validates explicit breakpoints, and adds up to two automatic five-minute
-     * breakpoints while capacity remains:
-     * - a rolling breakpoint on the latest eligible user or assistant part, which takes priority;
-     * - a breakpoint on the last eligible system part, so that tools and system instructions stay reusable after the
-     *   message history is rewritten. It is omitted when a system part already has a cacheable marker, or when a
-     *   one-hour marker follows the system instructions.
-     *
-     * Set [automaticBreakpoint] to `false` to add neither.
+     * Builds an immutable request view, validates explicit breakpoints, and adds a rolling five-minute breakpoint to
+     * the latest eligible user or assistant part when capacity remains.
      *
      * [leadingBreakpoints] represents provider-emittable markers which precede messages on the wire, such as cached
      * tool definitions. [trailingBreakpoints] represents request-level markers emitted after message content.
@@ -54,14 +48,17 @@ public object PromptCachePolicy {
         leadingBreakpoints = leadingBreakpoints,
         trailingBreakpoints = trailingBreakpoints,
         automaticBreakpoint = automaticBreakpoint,
-        automaticSystemBreakpoint = automaticBreakpoint,
+        automaticSystemBreakpoint = false,
         metadata = metadata,
     )
 
     /**
-     * Builds a request view for providers which accept message breakpoints but may reject system ones.
+     * Builds a request view which can also add an automatic five-minute breakpoint to the system instructions.
      *
-     * [automaticSystemBreakpoint] has no effect when [automaticBreakpoint] is `false`.
+     * Set [automaticSystemBreakpoint] to `true` to mark the last eligible system part, so that tools and system
+     * instructions stay reusable after the message history is rewritten. The rolling breakpoint takes priority when
+     * capacity is limited. The system breakpoint is omitted when a system part already has a cacheable marker, or when
+     * a one-hour marker follows the system instructions. It has no effect when [automaticBreakpoint] is `false`.
      */
     public fun requestView(
         prompt: Prompt,

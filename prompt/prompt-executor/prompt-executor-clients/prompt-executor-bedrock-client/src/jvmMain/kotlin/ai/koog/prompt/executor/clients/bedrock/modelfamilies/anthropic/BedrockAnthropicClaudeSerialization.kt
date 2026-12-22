@@ -315,6 +315,9 @@ internal object BedrockAnthropicClaudeSerialization {
         val requestPrompt = PromptCachePolicy.requestView(
             prompt = prompt.withClaudeToolIds(),
             leadingBreakpoints = toolBreakpoints,
+            trailingBreakpoints = emptyList(),
+            automaticBreakpoint = true,
+            automaticSystemBreakpoint = true,
             metadata = { it.toPromptCacheMetadata() },
         )
         val systemMessages = mutableListOf<Message.System>()

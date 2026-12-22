@@ -484,6 +484,8 @@ public open class AnthropicLLMClient @JvmOverloads constructor(
             prompt = prompt.withClaudeToolIds(),
             leadingBreakpoints = toolBreakpoints,
             trailingBreakpoints = rootBreakpoints,
+            automaticBreakpoint = true,
+            automaticSystemBreakpoint = true,
             metadata = { it.toPromptCacheMetadata() },
         )
         val systemMessage = mutableListOf<SystemAnthropicMessage>()
