@@ -160,6 +160,7 @@ public open class AnthropicLLMClient @JvmOverloads constructor(
 
     private companion object {
         private const val ANTHROPIC_CLIENT_NAME = "AnthropicLLMClient"
+        private val jsonContentHeaders = mapOf("Content-Type" to "application/json")
 
         private val logger = KotlinLogging.logger { }
         private val json = Json {
@@ -228,6 +229,7 @@ public open class AnthropicLLMClient @JvmOverloads constructor(
                 requestBody = request,
                 requestBodyType = String::class,
                 responseType = String::class,
+                headers = jsonContentHeaders,
             ).let(::decodeAnthropicResponse)
         } catch (e: CancellationException) {
             throw e
@@ -270,7 +272,8 @@ public open class AnthropicLLMClient @JvmOverloads constructor(
                     requestBody = request,
                     requestBodyType = String::class,
                     decodeStreamingResponse = ::decodeAnthropicStreamResponse,
-                    processStreamingChunk = { it }
+                    processStreamingChunk = { it },
+                    headers = jsonContentHeaders,
                 ).collect { response ->
                     when (response.type) {
                         AnthropicStreamEventType.MESSAGE_START.value -> {

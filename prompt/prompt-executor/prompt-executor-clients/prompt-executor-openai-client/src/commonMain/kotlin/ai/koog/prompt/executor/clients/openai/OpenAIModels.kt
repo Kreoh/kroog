@@ -1038,16 +1038,19 @@ public object OpenAIModels : LLModelDefinitions {
         public val GPT6_2Sol: LLModel = GPT6Astra.copy(id = "gpt-6.2-sol")
 
         /**
-         * GPT-6.3 Astra accepts text and images, with a 1,050,000-token context window,
+         * GPT-6.3 Astra accepts text, images and audio, with a 1,050,000-token context window,
          * up to 922,000 input tokens and 128,000 output tokens. Defaults to Responses, which is required
          * for tools; explicit Chat Completions supports text generation. Supports `low`, `medium` (default),
          * `high`, `xhigh` and `max` reasoning; sampling controls and log probabilities are omitted.
-         * The API also accepts audio on Responses, which this client does not send.
+         * Audio input requires Responses and binary WAV, MP3, MP4, WebM or Ogg content.
          *
          * @see <a href="https://developers.openai.com/api/docs/models/gpt-6.3-astra">Model page</a>
          */
         @JvmField
-        public val GPT6_3Astra: LLModel = GPT6Astra.copy(id = "gpt-6.3-astra")
+        public val GPT6_3Astra: LLModel = GPT6Astra.copy(
+            id = "gpt-6.3-astra",
+            capabilities = GPT6Astra.capabilities.orEmpty() + LLMCapability.Audio,
+        )
 
         private val gpt5_6Capabilities: List<LLMCapability> = listOf(
             LLMCapability.Completion,

@@ -37,13 +37,46 @@ limit fields, and supports caller-managed function tools. Hosted Code Interprete
 embeddings and moderation are unavailable. Low, medium, high, xhigh and max are
 provider reasoning levels. Codex Ultra orchestration is not a raw reasoning value.
 
-The target models are `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-astra`, `gpt-6-sol`,
+The target models are `gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-astra`, `gpt-6-sol`,
 `gpt-6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra` and `gpt-5.6-luna`. Account access can
 vary. Query the catalogue with `ProviderApi.CODEX_RESPONSES` for route-specific
 capabilities rather than using the ordinary OpenAI API profile. Codex's shared
 context includes output; an unknown output ceiling is not an unlimited allowance.
 Token usage is reported when supplied by the backend. Subscription allowance is
 not an API-dollar price, and unavailable monetary cost must not be treated as zero.
+
+## Recordings and live voice
+
+`gpt-6.3-astra` accepts recordings through `CodexLLMClient`. Build the prompt as described in [Recordings](../prompt/prompt-executor/prompt-executor-clients/prompt-executor-openai-client/Module.md#recordings). If the recordings in a request are too large, the error says so; other provider error text is withheld.
+
+`CodexLiveVoiceClient` opens spoken conversations with the same login. It is available on the JVM only:
+
+```kotlin
+import ai.koog.prompt.executor.clients.openai.CodexAuthFileSource
+import ai.koog.prompt.executor.clients.openai.CodexLiveVoiceClient
+import ai.koog.prompt.executor.clients.openai.LiveVoiceOptions
+import ai.koog.prompt.executor.clients.openai.LiveVoiceSession
+import java.nio.file.Path
+
+val voice = CodexLiveVoiceClient(CodexAuthFileSource(Path.of("/configured/account/auth.json")))
+
+suspend fun startCall(browserSdpOffer: String): LiveVoiceSession = voice.createSession(
+    sdpOffer = browserSdpOffer,
+    options = LiveVoiceOptions(
+        instructions = "You are a patient Spanish tutor. Answer by yourself, briefly and in Spanish.",
+        voice = "ambar",
+    ),
+)
+```
+
+Events, `say` and `end` work as described in [Live voice conversations](../prompt/prompt-executor/prompt-executor-clients/prompt-executor-openai-client/Module.md#live-voice-conversations). The Codex route differs in these ways:
+
+- `voice` names the voice for one call. Null keeps the voice chosen in the ChatGPT account.
+- Kroog sends `instructions` as a developer message, because the voice does not follow the instructions field on this route.
+- The provider may close the connection without an `Ended` event, and `Failure` contains only the error code.
+- Refusals are reported as `CodexAuthenticationException` or `CodexTransportException`, without the provider's text.
+- The account token is sent to `chatgpt.com` for setup and to `api.openai.com` for `connect`.
+- The provider does not document this route, so it can change without notice.
 
 ## Gemini 4 Argon on Vertex
 
@@ -80,7 +113,7 @@ See the [Neon model card](https://docs.cloud.google.com/gemini-enterprise-agent-
 ## Explicit live validation
 
 The integration tests make paid provider calls and must be selected explicitly.
-`CodexModelsIntegrationTest` requires `CODEX_AUTH_FILE`; it exercises all ten
+`CodexModelsIntegrationTest` requires `CODEX_AUTH_FILE`; it exercises all eleven
 models, plus tool continuation and structured output on 6.1 Sol and Terra and 6.2 Astra and Sol.
 `LatestModelsIntegrationTest.integration_testVertexGemini4Argon` requires
 `VERTEX_PROJECT_ID`, `VERTEX_ACCESS_TOKEN` and optionally `VERTEX_LOCATION`.

@@ -1,6 +1,5 @@
 package ai.koog.prompt.executor.clients.openai.base
 
-import ai.koog.prompt.executor.clients.ReasoningReplayFormat
 import ai.koog.agents.core.tools.ToolDescriptor
 import ai.koog.http.client.KoogHttpClient
 import ai.koog.http.client.post
@@ -8,6 +7,7 @@ import ai.koog.prompt.Prompt
 import ai.koog.prompt.executor.clients.ConnectionTimeoutConfig
 import ai.koog.prompt.executor.clients.LLMClient
 import ai.koog.prompt.executor.clients.LLMClientException
+import ai.koog.prompt.executor.clients.ReasoningReplayFormat
 import ai.koog.prompt.executor.clients.openai.base.models.JsonSchemaObject
 import ai.koog.prompt.executor.clients.openai.base.models.OpenAIBaseLLMResponse
 import ai.koog.prompt.executor.clients.openai.base.models.OpenAIBaseLLMStreamResponse
@@ -113,6 +113,7 @@ public abstract class AbstractOpenAILLMClient<TResponse : OpenAIBaseLLMResponse,
     )
 
     public companion object {
+        private val jsonContentHeaders = mapOf("Content-Type" to "application/json")
 
         private val defaultJson = Json {
             ignoreUnknownKeys = true
@@ -211,7 +212,8 @@ public abstract class AbstractOpenAILLMClient<TResponse : OpenAIBaseLLMResponse,
                     requestBodyType = String::class,
                     dataFilter = { it != "[DONE]" },
                     decodeStreamingResponse = ::decodeStreamingResponse,
-                    processStreamingChunk = { it }
+                    processStreamingChunk = { it },
+                    headers = jsonContentHeaders,
                 ).collect { send(it) }
             }.let { ReasoningReplayFormat.CHAT_COMPLETIONS.record(processStreamingResponse(it), model) }.requireEndFrame()
         } catch (e: CancellationException) {
@@ -263,7 +265,8 @@ public abstract class AbstractOpenAILLMClient<TResponse : OpenAIBaseLLMResponse,
         return try {
             httpClient.post<String, String>(
                 path = chatCompletionsPath,
-                requestBody = requestBody
+                requestBody = requestBody,
+                headers = jsonContentHeaders,
             ).let(::decodeResponse)
         } catch (e: CancellationException) {
             throw e

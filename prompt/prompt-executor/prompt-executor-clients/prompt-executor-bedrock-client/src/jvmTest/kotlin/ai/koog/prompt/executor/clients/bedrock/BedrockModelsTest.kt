@@ -107,6 +107,11 @@ class BedrockModelsTest {
     }
 
     @Test
+    fun testGpt63AstraOnConverseDoesNotAdvertiseAudio() {
+        assertFalse(BedrockModels.OpenAIGpt6_3Astra.supports(LLMCapability.Audio))
+    }
+
+    @Test
     fun testClaudeFableVersionsExposeExactEffectiveProfiles() {
         listOf(
             Triple("anthropic.claude-fable-5-1", AnthropicModels.Fable_5_1, BedrockModels.AnthropicClaudeFable5_1),

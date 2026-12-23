@@ -87,6 +87,28 @@ class OpenAIContentTest {
         }
 
     @Test
+    fun `test InputContent_Audio serialization`() =
+        runWithBothJsonConfigurations("InputContent.Audio serialization") { json ->
+            json.encodeToString(InputContent.Audio("data:audio/wav;base64,AQID")) shouldEqualJson """
+            {
+                "audioUrl": "data:audio/wav;base64,AQID"
+            }
+            """.trimIndent()
+        }
+
+    @Test
+    fun `test InputContent_Audio deserialization`() =
+        runWithBothJsonConfigurations("InputContent.Audio deserialization") { json ->
+            val jsonInput = buildJsonObject {
+                put("type", JsonPrimitive("input_audio"))
+                put("audioUrl", JsonPrimitive("data:audio/wav;base64,AQID"))
+            }
+
+            (json.decodeFromJsonElement<InputContent>(jsonInput) as InputContent.Audio).audioUrl shouldBe
+                "data:audio/wav;base64,AQID"
+        }
+
+    @Test
     fun `test InputContent_File serialization with all fields`() =
         runWithBothJsonConfigurations("InputContent.File with all fields") { json ->
             json.encodeToString(

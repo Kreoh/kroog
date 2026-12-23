@@ -311,8 +311,8 @@ public object ModelCatalogue {
         gpt62("gpt-6.2-astra"),
         gpt62("gpt-6.2-sol"),
         // https://developers.openai.com/api/docs/models/gpt-6.3-astra
-        // Azure, Codex and Bedrock Mantle availability is not established. The API also accepts audio on
-        // Responses, but Kroog's Responses client has no audio input path.
+        // Azure and Bedrock Mantle availability is not established. Raw PCM is left out of the audio types
+        // because Kroog does not send the sample rate that it needs.
         openAiReasoning(
             id = "gpt-6.3-astra",
             efforts = frontierReasoning - "none",
@@ -320,7 +320,8 @@ public object ModelCatalogue {
             input = 922_000,
             providerApis = astra63Apis,
         ).copy(
-            unsupportedProviderApis = (compatibleApis + ProviderApi.AZURE_RESPONSES + ProviderApi.CODEX_RESPONSES)
+            supportedMimeTypes = openAiVisualMimeTypes + openAiAudioMimeTypes,
+            unsupportedProviderApis = (compatibleApis + ProviderApi.AZURE_RESPONSES)
                 .associateWith { ModelProviderApiUnsupportedReason.MODEL_SUPPORT_NOT_ESTABLISHED },
         ),
         realtime(
@@ -638,7 +639,12 @@ public object ModelCatalogue {
             api == ProviderApi.CODEX_RESPONSES -> model.copy(hostedExecution = false)
 
             api == ProviderApi.BEDROCK_CONVERSE && model.publisher == ModelPublisher.OPENAI ->
-                model.copy(structuredOutput = model.structuredOutput && model.id != "gpt-6-astra", hostedExecution = false)
+                model.copy(
+                    // The Converse converter rejects audio content.
+                    supportedMimeTypes = model.supportedMimeTypes.filterNot { it.startsWith("audio/") }.toSet(),
+                    structuredOutput = model.structuredOutput && model.id != "gpt-6-astra",
+                    hostedExecution = false,
+                )
 
             api == ProviderApi.OPENAI_COMPATIBLE_RESPONSES ||
                 api == ProviderApi.OPENAI_COMPATIBLE_CHAT_COMPLETIONS ->
@@ -876,6 +882,7 @@ public object ModelCatalogue {
 // Default shared context windows from Codex model discovery, verified per model.
 // Keep this explicit: older or future models must not inherit an unevidenced route budget.
 private val codexContextWindows: Map<String, Long> = mapOf(
+    "gpt-6.3-astra" to 272_000L,
     "gpt-6.2-astra" to 272_000L,
     "gpt-6.2-sol" to 500_000L,
     "gpt-6.1-sol" to 500_000L,
@@ -909,7 +916,8 @@ private val compatibleApis: Set<ProviderApi> =
     setOf(ProviderApi.OPENAI_COMPATIBLE_RESPONSES, ProviderApi.OPENAI_COMPATIBLE_CHAT_COMPLETIONS)
 private val astraApis: Set<ProviderApi> =
     setOf(ProviderApi.OPENAI_RESPONSES, ProviderApi.BEDROCK_CONVERSE, ProviderApi.CODEX_RESPONSES) + compatibleApis
-private val astra63Apis: Set<ProviderApi> = setOf(ProviderApi.OPENAI_RESPONSES, ProviderApi.BEDROCK_CONVERSE)
+private val astra63Apis: Set<ProviderApi> =
+    setOf(ProviderApi.OPENAI_RESPONSES, ProviderApi.BEDROCK_CONVERSE, ProviderApi.CODEX_RESPONSES)
 private val openAiAzure: Set<ProviderApi> =
     setOf(ProviderApi.OPENAI_RESPONSES, ProviderApi.AZURE_RESPONSES)
 private val openAiCodex: Set<ProviderApi> = setOf(ProviderApi.OPENAI_RESPONSES, ProviderApi.CODEX_RESPONSES)
@@ -922,6 +930,8 @@ private val claudeApis: Set<ProviderApi> =
     )
 private val openAiVisualMimeTypes: Set<String> =
     setOf("text/plain", "image/jpeg", "image/png", "image/gif", "image/webp")
+private val openAiAudioMimeTypes: Set<String> =
+    setOf("audio/wav", "audio/mpeg", "audio/mp4", "audio/webm", "audio/ogg")
 private val multimodalMimeTypes: Set<String> = openAiVisualMimeTypes + "application/pdf"
 private val googleImageMimeTypes: Set<String> = setOf(
     "image/png",

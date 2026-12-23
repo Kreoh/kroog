@@ -42,6 +42,7 @@ import ai.koog.prompt.executor.clients.openai.models.OpenAIHostedShellEnvironmen
 import ai.koog.prompt.executor.clients.openai.models.OpenAIInclude
 import ai.koog.prompt.executor.clients.openai.models.OpenAIInputStatus
 import ai.koog.prompt.executor.clients.openai.models.OpenAIModelsResponse
+import ai.koog.prompt.executor.clients.openai.models.OpenAIPromptCacheBreakpoint
 import ai.koog.prompt.executor.clients.openai.models.OpenAIResponsesAPIRequest
 import ai.koog.prompt.executor.clients.openai.models.OpenAIResponsesAPIRequestSerializer
 import ai.koog.prompt.executor.clients.openai.models.OpenAIResponsesAPIResponse
@@ -347,12 +348,14 @@ public open class OpenAILLMClient @JvmOverloads constructor(
         stream: Boolean
     ): String {
         val chatParams = params.toOpenAIChatParams()
-        val modalities = if (model.supports(LLMCapability.Audio)) {
+        // GPT-6 accepts audio on Responses only and never returns it.
+        val audioOutput = model.supports(LLMCapability.Audio) && !model.isGpt6()
+        val modalities = if (audioOutput) {
             listOf(OpenAIModalities.Text, OpenAIModalities.Audio)
         } else {
             null
         }
-        val audioConfig = if (chatParams.audio == null && model.supports(LLMCapability.Audio)) {
+        val audioConfig = if (chatParams.audio == null && audioOutput) {
             OpenAIAudioConfig(OpenAIAudioFormat.MP3, OpenAIAudioVoice.Alloy)
         } else {
             chatParams.audio
@@ -633,6 +636,8 @@ public open class OpenAILLMClient @JvmOverloads constructor(
     private companion object {
         private const val OPENAI_CLIENT_NAME = "OpenAILLMClient"
         private const val OPENAI_PROMPT_CACHE_KEY_PROPERTY = "prompt_cache_key"
+        private val jsonContentHeaders = mapOf("Content-Type" to "application/json")
+        private val responsesAudioTypes = setOf("audio/wav", "audio/mpeg", "audio/mp4", "audio/webm", "audio/ogg")
         private val samplingParameters = setOf("temperature", "top_p", "top_logprobs", "logprobs")
 
         // https://developers.openai.com/api/docs/guides/latest-model?model=gpt-5.4
@@ -810,6 +815,7 @@ public open class OpenAILLMClient @JvmOverloads constructor(
             path = settings.responsesAPIPath,
             requestBody = request,
             requestBodyType = String::class,
+            headers = jsonContentHeaders,
             // Some gateways end a Responses stream with the Chat Completions end marker.
             dataFilter = { it != "[DONE]" },
             decodeStreamingResponse = {
@@ -1453,7 +1459,8 @@ public open class OpenAILLMClient @JvmOverloads constructor(
                     path = settings.responsesAPIPath,
                     requestBody = request,
                     requestBodyType = String::class,
-                    responseType = OpenAIResponsesAPIResponse::class
+                    responseType = OpenAIResponsesAPIResponse::class,
+                    headers = jsonContentHeaders,
                 )
             } catch (failure: KoogHttpClientException) {
                 messages.checkImagePayloadFailure(failure)
@@ -1675,6 +1682,8 @@ public open class OpenAILLMClient @JvmOverloads constructor(
                         )
                         else -> null
                     }
+                    is AttachmentSource.Audio ->
+                        if (model.supports(LLMCapability.Audio)) source.toResponsesAudio(marker) else null
                     else -> null
                 }
             }
@@ -1686,6 +1695,19 @@ public open class OpenAILLMClient @JvmOverloads constructor(
             blocks[blocks.lastIndex] = JsonObject(last + ("prompt_cache_breakpoint" to json.encodeToJsonElement(resultMarker)))
         }
         return JsonArray(blocks)
+    }
+
+    /** Returns null when the Responses API does not accept the content or its type. */
+    private fun AttachmentSource.Audio.toResponsesAudio(marker: OpenAIPromptCacheBreakpoint?): InputContent.Audio? {
+        val binary = content as? AttachmentContent.Binary ?: return null
+        val type = when (val declared = mimeType.substringBefore(';').trim().lowercase()) {
+            "audio/x-wav", "audio/wave", "audio/vnd.wave" -> "audio/wav"
+            "audio/mp3" -> "audio/mpeg"
+            "audio/m4a", "audio/x-m4a" -> "audio/mp4"
+            else -> declared
+        }
+        if (type !in responsesAudioTypes) return null
+        return InputContent.Audio("data:$type;base64,${binary.asBase64()}", marker)
     }
 
     private fun List<MessagePart.ContentPart>.toResponsesMessageContent(model: LLModel): List<InputContent> {
@@ -1731,6 +1753,19 @@ public open class OpenAILLMClient @JvmOverloads constructor(
                                         filename = source.fileName,
                                         promptCacheBreakpoint = part.openAIBreakpoint(model, settings.responsesDialect),
                                     )
+                                )
+                            }
+
+                            is AttachmentSource.Audio -> {
+                                model.requireCapability(LLMCapability.Audio)
+
+                                add(
+                                    source.toResponsesAudio(part.openAIBreakpoint(model, settings.responsesDialect))
+                                        ?: throw LLMClientException(
+                                            clientName,
+                                            "Unsupported audio attachment of type ${source.mimeType}. " +
+                                                "Supply binary content of type ${responsesAudioTypes.joinToString()}."
+                                        )
                                 )
                             }
 
@@ -2232,6 +2267,12 @@ public open class OpenAILLMClient @JvmOverloads constructor(
             require(prompt.messages.none { it is Message.System && it.metaInfo.metadata?.containsKey(RequestMetaInfo.OPENAI_CONFIGURATION_UPDATE) == true }) {
                 "Configuration updates require the OpenAI Responses API"
             }
+            if (model.isGpt6() && model.supports(LLMCapability.Audio)) {
+                val parts = prompt.messages.flatMap { it.parts }
+                require(parts.none { (it as? MessagePart.Attachment)?.source is AttachmentSource.Audio }) {
+                    "${model.id} accepts audio only on Responses. Use OpenAIResponsesParams."
+                }
+            }
         }
         val preserveMarkers = params is OpenAIResponsesParams &&
             settings.responsesDialect != OpenAIResponsesDialect.Compatible &&
@@ -2253,7 +2294,7 @@ private fun LLModel.isGpt6ReasoningOnly(): Boolean {
         OpenAIModels.Chat.GPT6Astra.id, OpenAIModels.Chat.GPT6_1Sol.id,
         OpenAIModels.Chat.GPT6_2Astra.id, OpenAIModels.Chat.GPT6_2Sol.id,
         OpenAIModels.Chat.GPT6_3Astra.id -> true
-        else -> matchesGpt6Profile(OpenAIModels.Chat.GPT6Astra)
+        else -> matchesGpt6Profile(OpenAIModels.Chat.GPT6Astra) || matchesGpt6Profile(OpenAIModels.Chat.GPT6_3Astra)
     }
 }
 
