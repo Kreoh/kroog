@@ -228,6 +228,21 @@ class OpenAILLMClientTest {
     }
 
     @Test
+    fun testOnlyAudioOutputModelsRequestAudioFromChat() {
+        listOf(
+            OpenAIModels.Chat.GPT6_3Astra,
+            OpenAIModels.Chat.GPT6_3Astra.copy(id = "astra63-deployment"),
+        ).forEach { model ->
+            val request = chatRequest(model, OpenAIChatParams())
+            request.containsKey("modalities") shouldBe false
+            request.containsKey("audio") shouldBe false
+        }
+        val request = chatRequest(OpenAIModels.Audio.GptAudio, OpenAIChatParams())
+        request["modalities"] shouldBe Json.parseToJsonElement("""["text","audio"]""")
+        request["audio"] shouldBe Json.parseToJsonElement("""{"format":"mp3","voice":"alloy"}""")
+    }
+
+    @Test
     fun testAstraPreservesSupportedReasoningAndOmitsSamplingOnBothEndpoints() {
         val efforts = listOf(
             null,

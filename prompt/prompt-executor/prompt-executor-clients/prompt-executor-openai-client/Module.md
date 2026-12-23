@@ -18,7 +18,7 @@ requirements.
 
 ### GPT-6.3 Astra
 
-Select `OpenAIModels.Chat.GPT6_3Astra` for a 1,050,000-token context window, up to 922,000 input tokens and up to 128,000 output tokens. It defaults to Responses for tool calling, and explicit Chat Completions supports text generation. Reasoning efforts are `LOW`, `MEDIUM` (the provider default), `HIGH`, `XHIGH` and `MAX`; `NONE` and `MINIMAL` are rejected. Sampling controls and output log probabilities are omitted. Responses supports strict JSON Schema, encrypted reasoning replay and the hosted shell. The OpenAI API also accepts audio input on Responses, but this client has no Responses audio path, so Kroog declares text and image input only. Azure and Codex availability is not established. [Model page](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
+Select `OpenAIModels.Chat.GPT6_3Astra` for a 1,050,000-token context window, up to 922,000 input tokens and up to 128,000 output tokens. It defaults to Responses for tool calling, and explicit Chat Completions supports text generation. Reasoning efforts are `LOW`, `MEDIUM` (the provider default), `HIGH`, `XHIGH` and `MAX`; `NONE` and `MINIMAL` are rejected. Sampling controls and output log probabilities are omitted. Responses supports strict JSON Schema, encrypted reasoning replay and the hosted shell. It accepts text, images and [recordings](#recordings) as input; recordings require Responses. A Codex login also provides this model. Azure availability is not established. [Model page](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
 
 ### GPT-6.2 Astra and Sol
 
@@ -107,14 +107,15 @@ See the [Sol specification](https://developers.openai.com/api/docs/models/gpt-6-
 | Content Type | Supported Formats    | Max Size | Notes                               |
 |--------------|----------------------|----------|-------------------------------------|
 | Images       | PNG, JPEG, WebP, GIF | 20MB     | Base64 encoded or URL               |
-| Audio        | WAV, MP3             | 25MB     | Base64 encoded only (audio models)  |
+| Audio (Chat) | WAV, MP3             | 25MB     | Base64 encoded only (audio models)  |
+| Audio (Responses) | WAV, MP3, MP4, WebM, Ogg | Set by the provider | Base64 encoded only (GPT-6.3 Astra) |
 | Documents    | PDF                  | 20MB     | Base64 encoded only (vision models) |
 | Video        | ❌ Not supported      | -        | -                                   |
 
 **Important Details:**
 
 - **Images**: Both URL and base64 supported
-- **Audio**: Only WAV and MP3 formats, base64 only
+- **Audio**: Base64 only. Chat Completions accepts WAV and MP3; Responses also accepts MP4, WebM and Ogg. See [Recordings](#recordings)
 - **PDF Documents**: Only PDF format, requires vision capability
 - **Model Requirements**: Audio needs Audio capability, PDF needs Vision.Image capability
 
@@ -332,6 +333,112 @@ val backgroundResponse = client.execute(
     )
 )
 ```
+
+## Recordings
+
+`OpenAIModels.Chat.GPT6_3Astra` accepts recordings through the Responses API, with an OpenAI API key or a Codex login. The `OpenAIModels.Audio` models accept WAV and MP3 recordings through Chat Completions. Other OpenAI chat models reject recordings before a request is sent.
+
+```kotlin
+import ai.koog.prompt.dsl.prompt
+import ai.koog.prompt.executor.clients.LLMClient
+import ai.koog.prompt.executor.clients.openai.OpenAIModels
+import ai.koog.prompt.message.AttachmentContent
+import ai.koog.prompt.message.AttachmentSource
+import ai.koog.prompt.message.MessagePart
+
+suspend fun transcribe(client: LLMClient, recording: ByteArray): String {
+    val response = client.execute(
+        prompt("transcribe") {
+            user {
+                audio(AttachmentSource.Audio(AttachmentContent.Binary.Bytes(recording), format = "webm"))
+                text("Reply with only the words spoken in this recording.")
+            }
+        },
+        OpenAIModels.Chat.GPT6_3Astra,
+    )
+    return response.parts.filterIsInstance<MessagePart.Text>().joinToString("") { it.text }
+}
+```
+
+Pass an `OpenAILLMClient` or a [`CodexLLMClient`](../../../../docs/codex-and-argon.md#recordings-and-live-voice). To read a local file, use `audio(Path("recording.m4a"))` with `kotlinx.io.files.Path`; the file extension selects the audio type.
+
+Responses accepts binary content of type `audio/wav`, `audio/mpeg`, `audio/mp4`, `audio/webm` or `audio/ogg`. Common aliases such as `mp3` and `m4a` are converted, and parameters such as `;codecs=opus` are removed. URLs, FLAC and raw PCM fail before a request is sent. Recordings in tool results are sent to models with the `Audio` capability; other models receive the tool result without them. GPT-6.3 Astra replies in text only.
+
+## Live voice conversations
+
+`LiveVoiceClient` sets up a spoken conversation between a browser and GPT-Live. It is available on the JVM only. `OpenAILiveVoiceClient` uses an OpenAI API key, and `CodexLiveVoiceClient` uses a [Codex login](../../../../docs/codex-and-argon.md#recordings-and-live-voice). The browser owns the microphone, playback and WebRTC connection. The server exchanges the browser's offer for an answer, and can follow and steer the call.
+
+```kotlin
+import ai.koog.prompt.executor.clients.openai.LiveVoiceClient
+import ai.koog.prompt.executor.clients.openai.LiveVoiceEvent
+import ai.koog.prompt.executor.clients.openai.LiveVoiceOptions
+import ai.koog.prompt.executor.clients.openai.LiveVoiceSession
+import ai.koog.prompt.executor.clients.openai.OpenAILiveVoiceClient
+
+val voice: LiveVoiceClient = OpenAILiveVoiceClient(apiKey = System.getenv("OPENAI_API_KEY"))
+
+/** Return sdpAnswer to the browser for RTCPeerConnection.setRemoteDescription. */
+suspend fun startCall(browserSdpOffer: String): LiveVoiceSession = voice.createSession(
+    sdpOffer = browserSdpOffer,
+    options = LiveVoiceOptions(
+        instructions = "You are a patient Spanish tutor. Answer by yourself, briefly and in Spanish.",
+        openingInstructions = "Greet the learner, then pause and listen.",
+    ),
+)
+
+suspend fun followCall(sessionId: String) {
+    voice.connect(sessionId).use { call ->
+        call.events.collect { event ->
+            when (event) {
+                is LiveVoiceEvent.UserTranscript -> print(event.text)
+                is LiveVoiceEvent.AssistantTranscript -> print(event.text)
+                is LiveVoiceEvent.Failure -> println("Rejected: ${event.code}")
+                is LiveVoiceEvent.Ended -> println("Ended after ${event.seconds} seconds")
+            }
+        }
+    }
+}
+```
+
+The browser has these duties, which OpenAI's [WebRTC guide](https://developers.openai.com/api/docs/guides/voice-webrtc?api=live) shows in code:
+
+- Add the microphone track and create the data channel `oai-events` before creating the offer.
+- Finish gathering ICE candidates before sending the offer. Setup is a single exchange, so candidates found later are not sent.
+- With an API key, wait for `session.started` on the data channel before relying on the session. An SDP answer alone does not show that the session is ready.
+- Keep the microphone track active, even while the user is silent. Otherwise the voice may not speak its greeting.
+- Stop the microphone track and close the peer connection when the call ends.
+
+`connect` is optional, because the call works without it. Connect promptly, since earlier speech is not returned. The application must check that its user may access the session ID.
+
+While one coroutine collects `events`, another can steer the call through the same `LiveVoiceConnection`:
+
+```kotlin
+import ai.koog.prompt.executor.clients.openai.LiveVoiceConnection
+
+suspend fun finishLesson(call: LiveVoiceConnection) {
+    call.say("We have one minute left.")
+}
+
+suspend fun hangUp(call: LiveVoiceConnection) {
+    call.end()
+}
+```
+
+- `say` asks the voice to speak a sentence at once. The wording is not guaranteed. Call it after the browser reports that it is connected. The model receives the text as part of an instruction, so do not pass untrusted text. The OpenAI API accepts up to 500 tokens per call.
+- `end` ends the call for everyone. Keep collecting `events` until the flow completes. `close` only detaches the server, and the browser's call continues.
+- `events` supports one collector. Append transcript fragments unchanged. The flow fails if the connection is reported lost, so an incomplete transcript is not mistaken for a finished one. Some losses are never reported: the JDK's WebSocket client can miss a connection that drops directly after a message, and a network can fall silent. The flow would then never complete, so use `withTimeout` or `close` to limit the wait.
+
+`LiveVoiceOptions.voice` names the voice for one call. Null keeps the provider's default with an API key, or the voice chosen in the ChatGPT account with a Codex login. `model` defaults to `gpt-live-1.2` on the OpenAI API; a Codex login leaves the choice to the provider. `safetyIdentifier` is sent only to the OpenAI API. The browser may be able to read both instruction texts, so do not put secrets in them. Kroog does not answer the voice's requests for tools or delegated work, so tell the voice to answer by itself.
+
+`createSession` fails if the provider does not answer within 30 seconds. The same limit applies to each attempt of `connect`, which tries again for about a second while a call is still starting. Use `withTimeout` for a shorter limit. OpenAI also limits the length of a call and ends it with the reason `expired` in `LiveVoiceEvent.Ended`. OpenAI documents a limit of two hours for a connected call and mentions it only with outbound telephone calls. For a browser call, rely on `session.expires_at` in the `session.started` event, which gives the time as a Unix timestamp in seconds.
+
+A key that belongs to a regional OpenAI project needs the regional host, without `/v1`: `OpenAILiveVoiceClient(apiKey, baseUrl = "https://eu.api.openai.com")`. OpenAI's [data residency guide](https://developers.openai.com/api/docs/guides/data-residency) lists the regions and their voice models. Set `LiveVoiceOptions.model` if the default is not listed.
+
+On the OpenAI API, the server's connection also carries copies of the audio in both directions. Kroog parses and drops them, so every attached connection costs bandwidth.
+
+With an API key, the browser's data channel may only end the call and mute or unmute the microphone. No such limit is known for a Codex login.
+
+`createSession` is not repeated after a timeout or server error, because that could start a second billed call. Cancelling it does not undo a call that the provider has accepted. OpenAI refusals are reported as `KoogHttpClientException`.
 
 ## Live transcription WebRTC setup
 

@@ -199,6 +199,7 @@ class LatestModelCatalogueTest {
     @Test
     fun testCodexProfilesPreserveRouteSpecificBudgetsAndCapabilities() {
         val ids = listOf(
+            "gpt-6.3-astra",
             "gpt-6.1-sol",
             "gpt-6.1-terra",
             "gpt-6-astra",
@@ -312,21 +313,29 @@ class LatestModelCatalogueTest {
         assertEquals(128_000, model.maxOutputTokens)
         assertEquals(setOf("low", "medium", "high", "xhigh", "max"), efforts(model))
         assertEquals(model.providerApis, model.temperature.omittedProviderApis)
-        assertEquals(setOf("text/plain", "image/jpeg", "image/png", "image/gif", "image/webp"), model.supportedMimeTypes)
+        val visual = setOf("text/plain", "image/jpeg", "image/png", "image/gif", "image/webp")
+        val withAudio = visual + setOf("audio/wav", "audio/mpeg", "audio/mp4", "audio/webm", "audio/ogg")
+        assertEquals(withAudio, model.supportedMimeTypes)
         assertEquals(setOf(ProviderApi.OPENAI_RESPONSES), model.explicitPromptCachingApis)
 
         val responses = assertNotNull(ModelCatalogue.find(id, ProviderApi.OPENAI_RESPONSES))
+        assertEquals(withAudio, responses.supportedMimeTypes)
         assertTrue(responses.structuredOutput)
         assertTrue(responses.hostedExecution)
         assertTrue(ModelCatalogue.supportsHostedShell(id, ProviderApi.OPENAI_RESPONSES))
+        val codex = assertNotNull(ModelCatalogue.find(id, ProviderApi.CODEX_RESPONSES))
+        assertEquals(withAudio, codex.supportedMimeTypes)
+        assertEquals(272_000, codex.maxInputTokens)
+        assertNull(codex.outputTokenLimit)
+        assertFalse(codex.hostedExecution)
         val converse = assertNotNull(ModelCatalogue.find(id, ProviderApi.BEDROCK_CONVERSE))
+        assertEquals(visual, converse.supportedMimeTypes)
         assertTrue(converse.structuredOutput)
         assertTrue(converse.forStreaming().structuredOutput)
         assertFalse(converse.hostedExecution)
         // Bedrock Mantle serves the OpenAI-compatible routes; GPT-6.3 Astra has not been verified there.
         for (api in listOf(
             ProviderApi.AZURE_RESPONSES,
-            ProviderApi.CODEX_RESPONSES,
             ProviderApi.OPENAI_COMPATIBLE_RESPONSES,
             ProviderApi.OPENAI_COMPATIBLE_CHAT_COMPLETIONS,
         )) {

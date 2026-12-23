@@ -1,3 +1,27 @@
+# Kroog 1.4.0-kroog.3
+
+Based on Koog 1.4.0. Stable modules use `1.4.0-kroog.3` and beta modules use `1.4.0-beta-kroog.3`.
+
+## Speech
+
+- Send recordings to GPT-6.3 Astra with the existing `audio(...)` prompt builders, through OpenAI Responses or a Codex login. WAV, MP3, MP4, WebM and Ogg recordings are accepted as binary content, in user messages and in tool results. URLs, other audio types and explicit Chat Completions requests with a recording for GPT-6.3 Astra fail before a request is sent. See [Recordings](prompt/prompt-executor/prompt-executor-clients/prompt-executor-openai-client/Module.md#recordings).
+- Add live voice conversations through GPT-Live on the JVM, with `OpenAILiveVoiceClient` for an OpenAI API key and `CodexLiveVoiceClient` for a Codex login. The server exchanges the browser's WebRTC offer for an answer, and can then read the transcripts of both speakers, ask the voice to say something and end the call. `LiveVoiceOptions` sets the instructions, opening instructions, voice and model for each call. The provider does not document the Codex route, so it can change without notice. See [Live voice conversations](prompt/prompt-executor/prompt-executor-clients/prompt-executor-openai-client/Module.md#live-voice-conversations).
+
+## Models
+
+- `OpenAIModels.Chat.GPT6_3Astra` declares `LLMCapability.Audio`, and its `ModelCatalogue` profile lists the accepted audio types. The Bedrock definition and the Bedrock Converse profile leave audio out, because Kroog rejects recordings on Converse.
+- Register GPT-6.3 Astra for `ProviderApi.CODEX_RESPONSES`, with a shared context of 272,000 tokens. The route was previously listed as unsupported.
+
+## History compression
+
+- Add the optional `HistoryLookBack` for `HistoryCompressionStrategy.Budgeted`. Its `search_chat` and `read_chat` tools let the model find and read the original messages which a summary replaced, using a search supplied by the application. The tool definitions stay the same before and after compression, so registering the tools from the first request keeps the provider's prompt cache valid.
+
+## Fixes
+
+- The OpenAI and Anthropic clients label requests with prepared JSON as `application/json` with every HTTP transport. Previously the label depended on the transport, and OpenAI refused these requests through the Java HTTP client with HTTP 400. Clients that share the OpenAI Chat Completions implementation, such as DeepSeek and OpenRouter, also send the correct label.
+- `CodexCredentials` accepts only visible ASCII characters in the access token and account ID. Other values fail with an error that does not quote them. Previously only blank values and line breaks were rejected.
+- Codex requests with recordings that are too large fail with a `CodexTransportException` that names the cause.
+
 # Kroog 1.4.0-kroog.2
 
 Based on Koog 1.4.0. Stable modules use `1.4.0-kroog.2` and beta modules use `1.4.0-beta-kroog.2`.

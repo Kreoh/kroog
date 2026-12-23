@@ -1231,3 +1231,79 @@ avoid accepting a 195,000-token retained tail merely because the overall input a
 
 An empty summary fails compression and restores the original prompt. The error includes the provider finish reason
 and reported output-token count to distinguish a filtered response from output exhaustion.
+
+## Looking up replaced messages
+
+A summary leaves out details. With `HistoryLookBack`, the model can search and read the original messages which the
+`Budgeted` strategy replaced. This is optional, and no other strategy offers it. Without it, the tools, the prompt and
+the retained history stay as they are.
+
+The application supplies the search, because Kroog has no default engine. `HistoryLookBackSearch` receives the text of
+the replaced messages and returns the index of each match, best first, with the character where the match starts. Kroog
+cuts the excerpts and enforces the limits.
+
+=== "Kotlin"
+
+    <!--- INCLUDE
+    import ai.koog.agents.core.dsl.extension.HistoryCompressionStrategy
+    import ai.koog.agents.core.dsl.extension.HistoryLookBack
+    import ai.koog.agents.core.dsl.extension.HistoryLookBackMatch
+    import ai.koog.agents.core.tools.ToolRegistry
+    import ai.koog.prompt.message.Message
+    import ai.koog.prompt.tokenizer.PromptTokenizer
+    fun configure(replacedEarlier: List<Message>, tokenizer: PromptTokenizer) {
+    -->
+    <!--- SUFFIX
+    }
+    -->
+    ```kotlin
+    // Create one look-back for each agent run
+    val lookBack = HistoryLookBack(
+        earlier = replacedEarlier,
+        // A simple example: messages which contain most of the words come first
+        search = { messages, query, limit ->
+            val words = query.split(" ").filter { it.isNotBlank() }
+            messages
+                .map { text -> words.map { text.indexOf(it, ignoreCase = true) }.filter { it >= 0 } }
+                .withIndex()
+                .filter { (_, positions) -> positions.isNotEmpty() }
+                .sortedByDescending { (_, positions) -> positions.size }
+                .take(limit)
+                .map { (index, positions) -> HistoryLookBackMatch(index, positions.min()) }
+        },
+    )
+
+    // Register the tools from the first request, even when there is nothing to look up yet
+    val toolRegistry = ToolRegistry { tools(lookBack.tools) }
+
+    val compression = HistoryCompressionStrategy.Budgeted(
+        preserveRecentTurns = 3,
+        maxInputTokens = 160_000,
+        tokenizer = tokenizer,
+        lookBack = lookBack,
+    )
+    ```
+    <!--- KNIT example-history-compression-18.kt -->
+
+The model receives two tools. `search_chat` returns excerpts with message numbers, and `read_chat` returns messages in
+full, in pages, optionally with the tool calls and code execution behind them.
+
+Register the tools from the first request of every conversation. Providers cache the start of a prompt, which contains
+the tool definitions, so adding the tools after the first compression would invalidate the cache. The definitions never
+change with the history or the configured limits. Until a summary replaces a message, both tools return an empty result
+with a note that there is nothing to look up.
+
+Create one `HistoryLookBack` for each agent run, because the `perAnswer` limit of `HistoryLookBackLimits` covers the
+life of the object. Pass the messages which previous runs replaced as `earlier`, oldest first. Messages replaced during
+the run are added after a successful compression and can be found in the same run. The optional `prepare` function
+receives every message before it is kept. It can clean the message, change who it is attributed to, or return null to
+leave it out.
+
+Messages are recorded as soon as compression succeeds, but a write session keeps its prompt only when it completes. If
+a strategy retries failed model requests, append the tool results and compress in one write session, then send the
+request in another. Otherwise a retry compresses and records the same messages again.
+
+Kroog keeps the messages as plain text in memory for the life of the object and never stores them. An application which
+needs them in a later run has to store them and pass them as `earlier`. System messages, explicit memory, previous
+summaries, reasoning and attachments are left out. The strategy also removes provider-hosted code execution from the
+turns it retains, so the model cannot look up that execution if a later compression in the same run replaces those turns.

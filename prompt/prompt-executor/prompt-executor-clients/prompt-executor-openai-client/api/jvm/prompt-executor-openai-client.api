@@ -33,8 +33,110 @@ public final class ai/koog/prompt/executor/clients/openai/CodexLLMClient : ai/ko
 	public fun moderate (Lai/koog/prompt/Prompt;Lai/koog/prompt/llm/LLModel;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
+public final class ai/koog/prompt/executor/clients/openai/CodexLiveVoiceClient : ai/koog/prompt/executor/clients/openai/LiveVoiceClient {
+	public fun <init> (Lai/koog/prompt/executor/clients/openai/CodexCredentialSource;Ljava/net/http/HttpClient;)V
+	public synthetic fun <init> (Lai/koog/prompt/executor/clients/openai/CodexCredentialSource;Ljava/net/http/HttpClient;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun connect (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun createSession (Ljava/lang/String;Lai/koog/prompt/executor/clients/openai/LiveVoiceOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
 public final class ai/koog/prompt/executor/clients/openai/CodexTransportException : java/lang/IllegalStateException {
 	public fun <init> (Ljava/lang/String;)V
+}
+
+public abstract interface class ai/koog/prompt/executor/clients/openai/LiveVoiceClient {
+	public abstract fun connect (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun createSession (Ljava/lang/String;Lai/koog/prompt/executor/clients/openai/LiveVoiceOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun createSession$default (Lai/koog/prompt/executor/clients/openai/LiveVoiceClient;Ljava/lang/String;Lai/koog/prompt/executor/clients/openai/LiveVoiceOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
+public final class ai/koog/prompt/executor/clients/openai/LiveVoiceClient$DefaultImpls {
+	public static synthetic fun createSession$default (Lai/koog/prompt/executor/clients/openai/LiveVoiceClient;Ljava/lang/String;Lai/koog/prompt/executor/clients/openai/LiveVoiceOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
+public abstract interface class ai/koog/prompt/executor/clients/openai/LiveVoiceConnection : java/lang/AutoCloseable {
+	public abstract fun close ()V
+	public abstract fun end (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun getEvents ()Lkotlinx/coroutines/flow/Flow;
+	public abstract fun say (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public abstract interface class ai/koog/prompt/executor/clients/openai/LiveVoiceEvent {
+}
+
+public final class ai/koog/prompt/executor/clients/openai/LiveVoiceEvent$AssistantTranscript : ai/koog/prompt/executor/clients/openai/LiveVoiceEvent {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lai/koog/prompt/executor/clients/openai/LiveVoiceEvent$AssistantTranscript;
+	public static synthetic fun copy$default (Lai/koog/prompt/executor/clients/openai/LiveVoiceEvent$AssistantTranscript;Ljava/lang/String;ILjava/lang/Object;)Lai/koog/prompt/executor/clients/openai/LiveVoiceEvent$AssistantTranscript;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getText ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class ai/koog/prompt/executor/clients/openai/LiveVoiceEvent$Ended : ai/koog/prompt/executor/clients/openai/LiveVoiceEvent {
+	public fun <init> (Ljava/lang/String;Ljava/lang/Double;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/Double;
+	public final fun copy (Ljava/lang/String;Ljava/lang/Double;)Lai/koog/prompt/executor/clients/openai/LiveVoiceEvent$Ended;
+	public static synthetic fun copy$default (Lai/koog/prompt/executor/clients/openai/LiveVoiceEvent$Ended;Ljava/lang/String;Ljava/lang/Double;ILjava/lang/Object;)Lai/koog/prompt/executor/clients/openai/LiveVoiceEvent$Ended;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getReason ()Ljava/lang/String;
+	public final fun getSeconds ()Ljava/lang/Double;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class ai/koog/prompt/executor/clients/openai/LiveVoiceEvent$Failure : ai/koog/prompt/executor/clients/openai/LiveVoiceEvent {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lai/koog/prompt/executor/clients/openai/LiveVoiceEvent$Failure;
+	public static synthetic fun copy$default (Lai/koog/prompt/executor/clients/openai/LiveVoiceEvent$Failure;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lai/koog/prompt/executor/clients/openai/LiveVoiceEvent$Failure;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCode ()Ljava/lang/String;
+	public final fun getMessage ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class ai/koog/prompt/executor/clients/openai/LiveVoiceEvent$UserTranscript : ai/koog/prompt/executor/clients/openai/LiveVoiceEvent {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lai/koog/prompt/executor/clients/openai/LiveVoiceEvent$UserTranscript;
+	public static synthetic fun copy$default (Lai/koog/prompt/executor/clients/openai/LiveVoiceEvent$UserTranscript;Ljava/lang/String;ILjava/lang/Object;)Lai/koog/prompt/executor/clients/openai/LiveVoiceEvent$UserTranscript;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getText ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class ai/koog/prompt/executor/clients/openai/LiveVoiceOptions {
+	public fun <init> ()V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun component5 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lai/koog/prompt/executor/clients/openai/LiveVoiceOptions;
+	public static synthetic fun copy$default (Lai/koog/prompt/executor/clients/openai/LiveVoiceOptions;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lai/koog/prompt/executor/clients/openai/LiveVoiceOptions;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getInstructions ()Ljava/lang/String;
+	public final fun getModel ()Ljava/lang/String;
+	public final fun getOpeningInstructions ()Ljava/lang/String;
+	public final fun getSafetyIdentifier ()Ljava/lang/String;
+	public final fun getVoice ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class ai/koog/prompt/executor/clients/openai/LiveVoiceSession {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public final fun getId ()Ljava/lang/String;
+	public final fun getSdpAnswer ()Ljava/lang/String;
 }
 
 public final class ai/koog/prompt/executor/clients/openai/OpenAIChatParams : ai/koog/prompt/params/LLMParams, ai/koog/prompt/executor/clients/openai/OpenAIParams {
@@ -638,6 +740,13 @@ public final class ai/koog/prompt/executor/clients/openai/OpenAILiveTranscriptio
 	public final fun getPrompt ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class ai/koog/prompt/executor/clients/openai/OpenAILiveVoiceClient : ai/koog/prompt/executor/clients/openai/LiveVoiceClient {
+	public fun <init> (Ljava/lang/String;Ljava/net/http/HttpClient;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/net/http/HttpClient;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun connect (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun createSession (Ljava/lang/String;Lai/koog/prompt/executor/clients/openai/LiveVoiceOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class ai/koog/prompt/executor/clients/openai/OpenAIModels : ai/koog/prompt/executor/clients/LLModelDefinitions {

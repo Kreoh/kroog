@@ -21,6 +21,7 @@ import ai.koog.prompt.message.AttachmentContent
 import ai.koog.prompt.message.AttachmentSource
 import ai.koog.prompt.message.Message
 import ai.koog.prompt.message.MessagePart
+import ai.koog.prompt.message.PromptCacheControl
 import ai.koog.prompt.message.RequestMetaInfo
 import ai.koog.prompt.message.ResponseMetaInfo
 import ai.koog.prompt.params.LLMParams
@@ -44,6 +45,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlin.reflect.KClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -265,6 +267,157 @@ class OpenAIResponsesParityTest {
         assertEquals("details", mixed[1].jsonObject.getValue("text").jsonPrimitive.content)
         assertEquals(mockUrl, mixed[2].jsonObject.getValue("image_url").jsonPrimitive.content)
     }
+
+    @Test
+    fun testRecordingAndTextKeepTheirOrderInBothExecutionModes() = runTest {
+        val transport = ScriptedResponsesTransport(
+            postResponses = ArrayDeque(listOf(response())),
+            streamAttempts = ArrayDeque(listOf(listOf(OpenAIStreamEvent.ResponseCompleted(response(), 1)))),
+        )
+        val client = OpenAILLMClient(OpenAIClientSettings(), transport)
+        val prompt = recordingPrompt(recording("webm", "audio/webm;codecs=opus"))
+        client.execute(prompt, OpenAIModels.Chat.GPT6_3Astra)
+        client.executeStreaming(prompt, OpenAIModels.Chat.GPT6_3Astra).toList()
+
+        assertEquals(2, transport.requests.size)
+        transport.requests.forEach { request ->
+            assertEquals(
+                Json.parseToJsonElement(
+                    """[{"type":"input_audio","audio_url":"data:audio/webm;base64,AQID"},{"type":"input_text","text":"Transcribe this recording."}]"""
+                ),
+                Json.parseToJsonElement(request).jsonObject.getValue("input").jsonArray.single().jsonObject["content"],
+            )
+        }
+    }
+
+    @Test
+    fun testRecordingsCarryCacheBreakpointsInMessagesAndToolResults() = runTest {
+        val attachment = MessagePart.Attachment(recording("wav"), PromptCacheControl(cacheable = true))
+        val prompt = Prompt.build("cached-recording", OpenAIResponsesParams()) {
+            user(listOf(MessagePart.Tool.Result("call_1", "record", listOf(attachment)), attachment))
+        }
+        val transport = ScriptedResponsesTransport(postResponses = ArrayDeque(listOf(response())))
+        OpenAILLMClient(OpenAIClientSettings(), transport).execute(prompt, OpenAIModels.Chat.GPT6_3Astra)
+        val input = Json.parseToJsonElement(transport.requests.single()).jsonObject.getValue("input").jsonArray
+        val expected = Json.parseToJsonElement(
+            """[{"type":"input_audio","audio_url":"data:audio/wav;base64,AQID","prompt_cache_breakpoint":{"mode":"explicit"}}]"""
+        )
+        assertEquals(expected, input[0].jsonObject["output"])
+        assertEquals(expected, input[1].jsonObject["content"])
+    }
+
+    @Test
+    fun testRecordingTypesUseTheNamesResponsesAccepts() = runTest {
+        val expected = mapOf(
+            recording("wav") to "audio/wav",
+            recording("x-wav") to "audio/wav",
+            recording("wav", "audio/wave") to "audio/wav",
+            recording("wav", "audio/vnd.wave") to "audio/wav",
+            recording("mp3") to "audio/mpeg",
+            recording("mp3", "audio/mpeg") to "audio/mpeg",
+            recording("m4a") to "audio/mp4",
+            recording("m4a", "audio/x-m4a") to "audio/mp4",
+            recording("mp4") to "audio/mp4",
+            recording("webm", "Audio/WebM; codecs=opus") to "audio/webm",
+            recording("ogg", "audio/ogg;codecs=opus") to "audio/ogg",
+        )
+        expected.forEach { (source, type) ->
+            val transport = ScriptedResponsesTransport(postResponses = ArrayDeque(listOf(response())))
+            OpenAILLMClient(OpenAIClientSettings(), transport).execute(recordingPrompt(source), OpenAIModels.Chat.GPT6_3Astra)
+            val content = Json.parseToJsonElement(transport.requests.single()).jsonObject.getValue("input")
+                .jsonArray.single().jsonObject.getValue("content").jsonArray
+            assertEquals("data:$type;base64,AQID", content.first().jsonObject.getValue("audio_url").jsonPrimitive.content)
+        }
+    }
+
+    @Test
+    fun testUnusableRecordingsFailBeforeDispatch() = runTest {
+        val url = AttachmentSource.Audio(AttachmentContent.URL("https://example.test/speech.mp3"), "mp3", "audio/mpeg")
+        val transport = ScriptedResponsesTransport()
+        val client = OpenAILLMClient(OpenAIClientSettings(), transport)
+        listOf(recording("flac"), recording("pcm"), url).forEach { source ->
+            val prompt = recordingPrompt(source)
+            listOf<suspend () -> Unit>(
+                { client.execute(prompt, OpenAIModels.Chat.GPT6_3Astra) },
+                { client.executeStreaming(prompt, OpenAIModels.Chat.GPT6_3Astra).toList() },
+            ).forEach { send ->
+                val message = assertFailsWith<LLMClientException> { send() }.message.orEmpty()
+                listOf("audio/wav", "audio/mpeg", "audio/mp4", "audio/webm", "audio/ogg").forEach {
+                    assertTrue(it in message, message)
+                }
+            }
+        }
+        assertFails { client.execute(recordingPrompt(recording("wav")), OpenAIModels.Chat.GPT6_2Astra) }
+        assertTrue(transport.requests.isEmpty())
+    }
+
+    @Test
+    fun testToolResultRecordingRequiresAudioCapability() = runTest {
+        val result = MessagePart.Tool.Result(
+            "call_1",
+            "record",
+            listOf(
+                MessagePart.Text("details"),
+                MessagePart.Attachment(recording("m4a")),
+                MessagePart.Attachment(recording("flac")),
+            ),
+        )
+        val prompt = Prompt.build("tool-recording", OpenAIResponsesParams()) { user(listOf(result)) }
+        val text = """{"type":"input_text","text":"details"}"""
+        mapOf(
+            OpenAIModels.Chat.GPT6_3Astra to """[$text,{"type":"input_audio","audio_url":"data:audio/mp4;base64,AQID"}]""",
+            OpenAIModels.Chat.GPT6_2Astra to "[$text]",
+        ).forEach { (model, expected) ->
+            val transport = ScriptedResponsesTransport(postResponses = ArrayDeque(listOf(response())))
+            OpenAILLMClient(OpenAIClientSettings(), transport).execute(prompt, model)
+            val item = Json.parseToJsonElement(transport.requests.single()).jsonObject.getValue("input").jsonArray.single()
+            assertEquals(Json.parseToJsonElement(expected), item.jsonObject["output"])
+        }
+    }
+
+    @Test
+    fun testGpt63ChatRejectsRecordingsBeforeDispatch() = runTest {
+        val transport = ScriptedResponsesTransport()
+        val client = OpenAILLMClient(OpenAIClientSettings(), transport)
+        val prompt = recordingPrompt(recording("wav"), OpenAIChatParams())
+        listOf(
+            OpenAIModels.Chat.GPT6_3Astra,
+            OpenAIModels.Chat.GPT6_3Astra.copy(id = "astra63-deployment"),
+        ).forEach { model ->
+            listOf<suspend () -> Unit>(
+                { client.execute(prompt, model) },
+                { client.executeStreaming(prompt, model).toList() },
+            ).forEach { send ->
+                assertTrue("OpenAIResponsesParams" in assertFails { send() }.message.orEmpty())
+            }
+        }
+        assertTrue(transport.requests.isEmpty())
+    }
+
+    @Test
+    fun testGptAudioChatStillAcceptsRecordings() = runTest {
+        val completion =
+            """{"id":"chat_1","object":"chat.completion","created":1,"model":"gpt-audio","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}]}"""
+        val transport = ScriptedResponsesTransport(postResponses = ArrayDeque(listOf(completion)))
+        OpenAILLMClient(OpenAIClientSettings(), transport)
+            .execute(recordingPrompt(recording("wav"), OpenAIChatParams()), OpenAIModels.Audio.GptAudio)
+        val message = Json.parseToJsonElement(transport.requests.single()).jsonObject.getValue("messages").jsonArray.single()
+        assertEquals(
+            Json.parseToJsonElement("""{"type":"input_audio","input_audio":{"data":"AQID","format":"wav"}}"""),
+            message.jsonObject.getValue("content").jsonArray.first(),
+        )
+    }
+
+    private fun recording(format: String, mimeType: String = "audio/$format"): AttachmentSource.Audio =
+        AttachmentSource.Audio(AttachmentContent.Binary.Bytes(byteArrayOf(1, 2, 3)), format, mimeType)
+
+    private fun recordingPrompt(source: AttachmentSource.Audio, params: LLMParams = OpenAIResponsesParams()): Prompt =
+        Prompt.build("recording", params) {
+            user {
+                audio(source)
+                text("Transcribe this recording.")
+            }
+        }
 
     @Test
     fun testSuccessfulLiteralErrorEnvelopeRemainsDistinguishable() {

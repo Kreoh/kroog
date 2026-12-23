@@ -302,7 +302,7 @@ class AnthropicVertexLLMClientTest {
         val firstFrames = client.executeStreaming(firstPrompt, model, listOf(tool)).toList()
 
         transport.sseRequests[0].path shouldBe vertexPath("streamRawPredict")
-        transport.sseRequests[0].headers shouldBe emptyMap()
+        transport.sseRequests[0].headers shouldBe mapOf("Content-Type" to "application/json")
         val firstBody = Json.parseToJsonElement(transport.sseRequests[0].body).jsonObject
         firstBody.containsKey("model") shouldBe false
         firstBody.getValue("anthropic_version").jsonPrimitive.content shouldBe "vertex-2023-10-16"
@@ -347,7 +347,7 @@ class AnthropicVertexLLMClientTest {
         val secondFrames = client.executeStreaming(secondPrompt, model, listOf(tool)).toList()
 
         transport.sseRequests[1].path shouldBe vertexPath("streamRawPredict")
-        transport.sseRequests[1].headers shouldBe emptyMap()
+        transport.sseRequests[1].headers shouldBe mapOf("Content-Type" to "application/json")
         val secondMessages =
             Json.parseToJsonElement(transport.sseRequests[1].body).jsonObject
                 .getValue("messages").jsonArray
@@ -432,7 +432,7 @@ class AnthropicVertexLLMClientTest {
             )
 
         transport.postRequests.single().path shouldBe vertexPath("rawPredict")
-        transport.postRequests.single().headers shouldBe emptyMap()
+        transport.postRequests.single().headers shouldBe mapOf("Content-Type" to "application/json")
         Json.parseToJsonElement(transport.postRequests.single().body).jsonObject.containsKey("model") shouldBe false
         message.parts.single() shouldBe MessagePart.Text("Nonstream answer")
         message.metaInfo.totalTokensCount shouldBe 8

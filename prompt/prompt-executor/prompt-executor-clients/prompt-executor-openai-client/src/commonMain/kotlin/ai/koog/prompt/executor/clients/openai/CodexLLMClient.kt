@@ -30,15 +30,29 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.reflect.KClass
 
-/** An access token and account identity. String representations never include either value. */
+/**
+ * An access token and account identity. Both may contain only visible ASCII characters.
+ * String representations never include either value.
+ */
 public class CodexCredentials(public val accessToken: String, public val accountId: String) {
     init {
         require(accessToken.isNotBlank() && accountId.isNotBlank()) { "Codex credentials require a token and account identity" }
-        require(listOf(accessToken, accountId).none { '\r' in it || '\n' in it }) { "Invalid Codex credentials" }
+        require(accessToken.isVisibleAscii() && accountId.isVisibleAscii()) { "Invalid Codex credentials" }
     }
 
     override fun toString(): String = "CodexCredentials(<redacted>)"
 }
+
+/** HTTP clients accept these characters in any header value, so their errors never quote a secret that passes this check. */
+internal fun String.isVisibleAscii(): Boolean = all { it in '!'..'~' }
+
+/** The headers that identify the account and client on every Codex request. */
+internal fun CodexCredentials.identityHeaders(): Map<String, String> = mapOf(
+    "Authorization" to "Bearer $accessToken",
+    "ChatGPT-Account-Id" to accountId,
+    "originator" to "codex_cli_rs",
+    "User-Agent" to "codex_cli_rs/0.0.0 kroog",
+)
 
 /** Supplies current credentials. Login and refresh belong to the caller or external Codex CLI. */
 public fun interface CodexCredentialSource {
@@ -153,6 +167,7 @@ private class CodexHttpClient(
                     decodeStreamingResponse = { data ->
                         val type = Json.parseToJsonElement(data).jsonObject["type"]?.jsonPrimitive?.content
                         if (type == "response.failed" || type == "error") {
+                            if (data.reportsAudioTooLarge()) throw CodexTransportException(AUDIO_TOO_LARGE)
                             throw CodexTransportException("Codex response failed; no complete response was returned")
                         }
                         decodeStreamingResponse(data)
@@ -161,10 +176,7 @@ private class CodexHttpClient(
                     parameters = parameters,
                     headers = headers + buildMap {
                         put("Content-Type", "application/json")
-                        put("Authorization", "Bearer ${auth.accessToken}")
-                        put("ChatGPT-Account-Id", auth.accountId)
-                        put("originator", "codex_cli_rs")
-                        put("User-Agent", "codex_cli_rs/0.0.0 kroog")
+                        putAll(auth.identityHeaders())
                         original["prompt_cache_key"]?.jsonPrimitive?.contentOrNull?.let {
                             require(it.length <= 64) { "Codex session identity exceeds 64 characters" }
                             put("session_id", it)
@@ -193,6 +205,9 @@ private class CodexHttpClient(
             if (http?.statusCode == 401 || http?.statusCode == 403) {
                 throw CodexAuthenticationException("Codex authentication rejected. Refresh the configured account with the Codex CLI and retry.")
             }
+            generateSequence(failure as Throwable?) { it.cause }
+                .filterIsInstance<CodexTransportException>().firstOrNull()?.let { throw it }
+            if (http?.errorBody?.reportsAudioTooLarge() == true) throw CodexTransportException(AUDIO_TOO_LARGE)
             throw CodexTransportException(
                 "Codex response failed" + (http?.statusCode?.let { " (HTTP $it)" } ?: "") + "; no complete response was returned"
             )
@@ -202,6 +217,15 @@ private class CodexHttpClient(
         }
     }
 }
+
+private const val AUDIO_TOO_LARGE = "The recordings in this Codex request are too large. Send fewer or shorter recordings."
+
+/** Reads only the error code, so no other provider text can reach the caller. */
+private fun String.reportsAudioTooLarge(): Boolean = runCatching {
+    val payload = Json.parseToJsonElement(this).jsonObject
+    listOf(payload, payload["error"], (payload["response"] as? JsonObject)?.get("error"))
+        .any { (it as? JsonObject)?.get("code") == JsonPrimitive("audio_too_large") }
+}.getOrDefault(false)
 
 internal fun codexRequest(original: JsonObject): JsonObject {
     val request = original.toMutableMap()

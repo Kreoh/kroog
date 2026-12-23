@@ -5,6 +5,8 @@ import ai.koog.http.client.KoogHttpClient
 import ai.koog.http.client.KoogHttpClientException
 import ai.koog.prompt.Prompt
 import ai.koog.prompt.executor.clients.openai.base.models.ReasoningEffort
+import ai.koog.prompt.message.AttachmentContent
+import ai.koog.prompt.message.AttachmentSource
 import ai.koog.prompt.message.Message
 import ai.koog.prompt.message.MessagePart
 import ai.koog.prompt.message.PromptCacheControl
@@ -52,8 +54,16 @@ class CodexLLMClientTest {
         assertEquals("Be brief", request["instructions"]!!.jsonPrimitive.content)
         assertFalse("temperature" in request)
         assertFalse("max_output_tokens" in request)
-        assertEquals("Bearer secret-token", http.headers.single()["Authorization"])
-        assertEquals("account-1", http.headers.single()["ChatGPT-Account-Id"])
+        assertEquals(
+            mapOf(
+                "Content-Type" to "application/json",
+                "Authorization" to "Bearer secret-token",
+                "ChatGPT-Account-Id" to "account-1",
+                "originator" to "codex_cli_rs",
+                "User-Agent" to "codex_cli_rs/0.0.0 kroog",
+            ),
+            http.headers.single(),
+        )
         assertEquals("user", request["input"]!!.jsonArray.single().jsonObject["role"]!!.jsonPrimitive.content)
         client.close()
         assertTrue(http.closed)
@@ -82,6 +92,50 @@ class CodexLLMClientTest {
     }
 
     @Test
+    fun testRecordingsReachCodexWithoutCacheBreakpoints() = runTest {
+        val marker = PromptCacheControl(cacheable = true)
+        val recording = AttachmentSource.Audio(AttachmentContent.Binary.Bytes(byteArrayOf(1, 2, 3)), "webm", "audio/webm;codecs=opus")
+        val spoken = Prompt.build("codex", params = OpenAIResponsesParams()) {
+            user {
+                audio(recording, marker)
+                text("Transcribe this recording.")
+            }
+            assistant { toolCall("call_1", "record", "{}") }
+            user(listOf(MessagePart.Tool.Result("call_1", "record", listOf(MessagePart.Attachment(recording, marker)))))
+        }
+        val http = Transport(listOf(text, completed, "[DONE]"))
+        CodexLLMClient(source, http).execute(spoken, OpenAIModels.Chat.GPT6_3Astra)
+        val input = Json.parseToJsonElement(http.bodies.single()).jsonObject.getValue("input").jsonArray
+        val audio = """{"type":"input_audio","audio_url":"data:audio/webm;base64,AQID"}"""
+        assertEquals(
+            Json.parseToJsonElement("""[$audio,{"type":"input_text","text":"Transcribe this recording."}]"""),
+            input.first().jsonObject["content"],
+        )
+        assertEquals(Json.parseToJsonElement("[$audio]"), input.last().jsonObject["output"])
+    }
+
+    @Test
+    fun testOversizedRecordingsGiveAdviceWithoutProviderText() = runTest {
+        val error = """{"code":"audio_too_large","message":"secret-token"}"""
+        val failed = """{"type":"response.failed","response":{"error":$error}}"""
+        for (event in listOf(
+            failed,
+            """{"type":"error","code":"audio_too_large","message":"secret-token"}""",
+            """{"type":"error","error":$error}""",
+            KoogHttpClientException(statusCode = 400, errorBody = """{"error":$error}"""),
+        )) {
+            val failure = assertFailsWith<CodexTransportException> {
+                CodexLLMClient(source, Transport(listOf(event))).execute(prompt, model)
+            }
+            assertEquals(
+                "The recordings in this Codex request are too large. Send fewer or shorter recordings.",
+                failure.message,
+            )
+            assertFalse(failure.stackTraceToString().contains("secret-token"))
+        }
+    }
+
+    @Test
     fun testCodexRejectsConfigurationUpdatesBeforeDispatch() = runTest {
         val http = Transport(emptyList())
         val client = CodexLLMClient(source, http)
@@ -91,9 +145,11 @@ class CodexLLMClientTest {
             user("Continue")
         }
         val failure = assertFails { client.execute(update, OpenAIModels.Chat.GPT6Sol) }
-        assertTrue(generateSequence(failure as Throwable?) { it.cause }.any {
-            it.message.orEmpty().contains("Configuration updates require the direct OpenAI Responses API")
-        })
+        assertTrue(
+            generateSequence(failure as Throwable?) { it.cause }.any {
+                it.message.orEmpty().contains("Configuration updates require the direct OpenAI Responses API")
+            }
+        )
         assertTrue(http.bodies.isEmpty())
         client.close()
     }
@@ -194,8 +250,19 @@ class CodexLLMClientTest {
             client.execute(prompt.copy(params = OpenAIResponsesParams(codeInterpreter = OpenAICodeInterpreterConfig())), model)
         }
         assertEquals(1, http.bodies.size)
-        assertFailsWith<IllegalArgumentException> { CodexCredentials("token\nheader", "account") }
         assertFailsWith<IllegalArgumentException> { CodexCredentials("", "account") }
+    }
+
+    @Test
+    fun testCredentialsAcceptOnlyVisibleAsciiWithoutRevealingTheValue() {
+        CodexCredentials("!token~", "account-1")
+        for (character in listOf('\n', '\r', ' ', '\u007f', '\u00e9', '\u2028')) {
+            val invalid = "secret${character}value"
+            for (create in listOf({ CodexCredentials(invalid, "account-1") }, { CodexCredentials("token", invalid) })) {
+                val failure = assertFailsWith<IllegalArgumentException> { create() }
+                assertEquals("Invalid Codex credentials", failure.message)
+            }
+        }
     }
 
     @Test

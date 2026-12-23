@@ -68,7 +68,8 @@ class OpenAIModelsTest {
                 OpenAIModels.models.single { it.id == id } shouldBe model
                 model.contextLength shouldBe 1_050_000
                 model.maxOutputTokens shouldBe 128_000
-                model.capabilities shouldContainExactly OpenAIModels.Chat.GPT6Astra.capabilities.orEmpty()
+                val audio = if (id == "gpt-6.3-astra") listOf(LLMCapability.Audio) else emptyList()
+                model.capabilities shouldContainExactly OpenAIModels.Chat.GPT6Astra.capabilities.orEmpty() + audio
             }
     }
 

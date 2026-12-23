@@ -163,7 +163,10 @@ public object BedrockModels : LLModelDefinitions {
     private fun gpt6(model: LLModel): LLModel = BedrockModel(
         model.copy(
             capabilities = model.capabilities.orEmpty().filterNot {
-                it == LLMCapability.OpenAIExplicitPromptCaching || (model == OpenAIModels.Chat.GPT6Astra && it == LLMCapability.Schema.JSON.Standard)
+                // The Converse converter rejects audio.
+                it == LLMCapability.OpenAIExplicitPromptCaching ||
+                    it == LLMCapability.Audio ||
+                    (model == OpenAIModels.Chat.GPT6Astra && it == LLMCapability.Schema.JSON.Standard)
             },
         ),
         "openai.${model.id}",

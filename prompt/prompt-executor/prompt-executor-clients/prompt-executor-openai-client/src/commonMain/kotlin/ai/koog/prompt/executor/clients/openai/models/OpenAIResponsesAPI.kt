@@ -849,6 +849,18 @@ internal sealed interface InputContent {
     ) : InputContent
 
     /**
+     * An audio input to the model
+     *
+     * @property audioUrl The recording as a base64 data URL.
+     */
+    @Serializable
+    @SerialName("input_audio")
+    class Audio(
+        val audioUrl: String,
+        @SerialName("prompt_cache_breakpoint") val promptCacheBreakpoint: OpenAIPromptCacheBreakpoint? = null,
+    ) : InputContent
+
+    /**
      * A file input to the model
      *
      * @property fileData The content of the file to be sent to the model.

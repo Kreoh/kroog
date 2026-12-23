@@ -2105,6 +2105,7 @@ public abstract class ai/koog/agents/core/dsl/extension/HistoryCompressionStrate
 	public static final fun Budgeted (IILai/koog/prompt/tokenizer/PromptTokenizer;)Lai/koog/agents/core/dsl/extension/HistoryCompressionStrategy;
 	public static final fun Budgeted (IILai/koog/prompt/tokenizer/PromptTokenizer;Lai/koog/prompt/params/LLMParams;)Lai/koog/agents/core/dsl/extension/HistoryCompressionStrategy;
 	public static final fun Budgeted (IILai/koog/prompt/tokenizer/PromptTokenizer;Lai/koog/prompt/params/LLMParams;Lkotlin/jvm/functions/Function3;)Lai/koog/agents/core/dsl/extension/HistoryCompressionStrategy;
+	public static final fun Budgeted (IILai/koog/prompt/tokenizer/PromptTokenizer;Lai/koog/prompt/params/LLMParams;Lkotlin/jvm/functions/Function3;Lai/koog/agents/core/dsl/extension/HistoryLookBack;)Lai/koog/agents/core/dsl/extension/HistoryCompressionStrategy;
 	public static final fun Chunked (I)Lai/koog/agents/core/dsl/extension/HistoryCompressionStrategy;
 	public static final fun FactRetrieval (Ljava/util/List;)Lai/koog/agents/core/dsl/extension/HistoryCompressionStrategy;
 	public static final fun FactRetrieval ([Lai/koog/agents/core/dsl/extension/Concept;)Lai/koog/agents/core/dsl/extension/HistoryCompressionStrategy;
@@ -2124,7 +2125,9 @@ public final class ai/koog/agents/core/dsl/extension/HistoryCompressionStrategy$
 	public final fun Budgeted (IILai/koog/prompt/tokenizer/PromptTokenizer;)Lai/koog/agents/core/dsl/extension/HistoryCompressionStrategy;
 	public final fun Budgeted (IILai/koog/prompt/tokenizer/PromptTokenizer;Lai/koog/prompt/params/LLMParams;)Lai/koog/agents/core/dsl/extension/HistoryCompressionStrategy;
 	public final fun Budgeted (IILai/koog/prompt/tokenizer/PromptTokenizer;Lai/koog/prompt/params/LLMParams;Lkotlin/jvm/functions/Function3;)Lai/koog/agents/core/dsl/extension/HistoryCompressionStrategy;
+	public final fun Budgeted (IILai/koog/prompt/tokenizer/PromptTokenizer;Lai/koog/prompt/params/LLMParams;Lkotlin/jvm/functions/Function3;Lai/koog/agents/core/dsl/extension/HistoryLookBack;)Lai/koog/agents/core/dsl/extension/HistoryCompressionStrategy;
 	public static synthetic fun Budgeted$default (Lai/koog/agents/core/dsl/extension/HistoryCompressionStrategy$Companion;IILai/koog/prompt/tokenizer/PromptTokenizer;Lai/koog/prompt/params/LLMParams;Lkotlin/jvm/functions/Function3;ILjava/lang/Object;)Lai/koog/agents/core/dsl/extension/HistoryCompressionStrategy;
+	public static synthetic fun Budgeted$default (Lai/koog/agents/core/dsl/extension/HistoryCompressionStrategy$Companion;IILai/koog/prompt/tokenizer/PromptTokenizer;Lai/koog/prompt/params/LLMParams;Lkotlin/jvm/functions/Function3;Lai/koog/agents/core/dsl/extension/HistoryLookBack;ILjava/lang/Object;)Lai/koog/agents/core/dsl/extension/HistoryCompressionStrategy;
 	public final fun Chunked (I)Lai/koog/agents/core/dsl/extension/HistoryCompressionStrategy;
 	public final fun FactRetrieval (Ljava/util/List;)Lai/koog/agents/core/dsl/extension/HistoryCompressionStrategy;
 	public final fun FactRetrieval ([Lai/koog/agents/core/dsl/extension/Concept;)Lai/koog/agents/core/dsl/extension/HistoryCompressionStrategy;
@@ -2135,6 +2138,47 @@ public final class ai/koog/agents/core/dsl/extension/HistoryCompressionStrategy$
 	public final fun Tiered (ILai/koog/prompt/params/LLMParams;Lai/koog/prompt/tokenizer/PromptTokenizer;)Lai/koog/agents/core/dsl/extension/HistoryCompressionStrategy;
 	public final fun Tiered (ILai/koog/prompt/params/LLMParams;Lai/koog/prompt/tokenizer/PromptTokenizer;Lkotlin/jvm/functions/Function2;)Lai/koog/agents/core/dsl/extension/HistoryCompressionStrategy;
 	public static synthetic fun Tiered$default (Lai/koog/agents/core/dsl/extension/HistoryCompressionStrategy$Companion;ILai/koog/prompt/params/LLMParams;Lai/koog/prompt/tokenizer/PromptTokenizer;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lai/koog/agents/core/dsl/extension/HistoryCompressionStrategy;
+}
+
+public final class ai/koog/agents/core/dsl/extension/HistoryLookBack {
+	public fun <init> (Ljava/util/List;Lai/koog/agents/core/dsl/extension/HistoryLookBackLimits;Lkotlin/jvm/functions/Function1;Lai/koog/agents/core/dsl/extension/HistoryLookBackSearch;)V
+	public synthetic fun <init> (Ljava/util/List;Lai/koog/agents/core/dsl/extension/HistoryLookBackLimits;Lkotlin/jvm/functions/Function1;Lai/koog/agents/core/dsl/extension/HistoryLookBackSearch;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getTools ()Ljava/util/List;
+}
+
+public final class ai/koog/agents/core/dsl/extension/HistoryLookBackLimits {
+	public fun <init> ()V
+	public fun <init> (III)V
+	public synthetic fun <init> (IIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun component3 ()I
+	public final fun copy (III)Lai/koog/agents/core/dsl/extension/HistoryLookBackLimits;
+	public static synthetic fun copy$default (Lai/koog/agents/core/dsl/extension/HistoryLookBackLimits;IIIILjava/lang/Object;)Lai/koog/agents/core/dsl/extension/HistoryLookBackLimits;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getPerAnswer ()I
+	public final fun getPerPage ()I
+	public final fun getPerSearch ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class ai/koog/agents/core/dsl/extension/HistoryLookBackMatch {
+	public fun <init> (II)V
+	public synthetic fun <init> (IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun copy (II)Lai/koog/agents/core/dsl/extension/HistoryLookBackMatch;
+	public static synthetic fun copy$default (Lai/koog/agents/core/dsl/extension/HistoryLookBackMatch;IIILjava/lang/Object;)Lai/koog/agents/core/dsl/extension/HistoryLookBackMatch;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getIndex ()I
+	public final fun getPosition ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class ai/koog/agents/core/dsl/extension/HistoryLookBackSearch {
+	public abstract fun search (Ljava/util/List;Ljava/lang/String;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class ai/koog/agents/core/dsl/extension/ModeratedMessage {
