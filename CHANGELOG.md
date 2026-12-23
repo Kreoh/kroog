@@ -1,3 +1,9 @@
+# Unreleased
+
+## History compression
+
+- Add the optional `HistoryLookBack` for `HistoryCompressionStrategy.Budgeted`. Its `search_chat` and `read_chat` tools let the model find and read the original messages which a summary replaced, using a search supplied by the application. The tool definitions stay the same before and after compression, so registering the tools from the first request keeps the provider's prompt cache valid.
+
 # Kroog 1.4.0-kroog.2
 
 Based on Koog 1.4.0. Stable modules use `1.4.0-kroog.2` and beta modules use `1.4.0-beta-kroog.2`.

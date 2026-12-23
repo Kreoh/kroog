@@ -15,6 +15,7 @@ internal class BudgetedHistoryCompressionStrategy(
     private val tokenizer: PromptTokenizer,
     private val summaryParams: LLMParams?,
     private val onCompression: ((Int, Int, Int) -> Unit)?,
+    private val lookBack: HistoryLookBack? = null,
 ) : HistoryCompressionStrategy() {
     init {
         require(preserveRecentTurns >= 0) { "preserveRecentTurns must not be negative" }
@@ -23,7 +24,10 @@ internal class BudgetedHistoryCompressionStrategy(
 
     override suspend fun compress(llmSession: AIAgentLLMWriteSession, memoryMessages: List<Message>) {
         val original = llmSession.prompt
-        val messages = original.messages.mapNotNull(Message::toPortableHistoryMessage)
+        val portable = original.messages.withIndex().mapNotNull { (index, message) ->
+            message.toPortableHistoryMessage()?.let { index to it }
+        }
+        val messages = portable.map { it.second }
         fun Message.isUpdate() = this is Message.System &&
             metaInfo.metadata?.containsKey(RequestMetaInfo.OPENAI_CONFIGURATION_UPDATE) == true
         val system = messages.filterIsInstance<Message.System>().filterNot { it.isUpdate() }
@@ -130,6 +134,9 @@ internal class BudgetedHistoryCompressionStrategy(
                 if (after <= maxInputTokens) {
                     llmSession.prompt = original.copy(params = original.params.withoutSavedContainer(), messages = result)
                     onCompression?.invoke(before, after, retained)
+                    // The originals still have the code execution which the portable copies leave out.
+                    val replaced = original.messages.take(portable.getOrNull(tailStart)?.first ?: original.messages.size)
+                    lookBack?.record(replaced.filter { it.toPortableHistoryMessage() !in memory })
                     return
                 }
                 check(retained > 0) { "The summary and system messages exceed the compression input budget" }

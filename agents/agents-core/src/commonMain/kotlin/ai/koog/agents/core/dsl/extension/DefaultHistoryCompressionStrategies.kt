@@ -102,7 +102,7 @@ internal class ConfiguredTieredHistoryCompressionStrategy(
     }
 }
 
-private const val HANDOVER_PREFIX = "[Kroog conversation handover]\n"
+internal const val HANDOVER_PREFIX = "[Kroog conversation handover]\n"
 internal const val HANDOVER_FRAME = HANDOVER_PREFIX +
     "Historical conversation context follows. Recent turns follow this handover. " +
     "Preserve attribution to the user, assistant and tools; distinguish completed work from proposals. " +

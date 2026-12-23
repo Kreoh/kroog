@@ -235,6 +235,32 @@ public abstract class HistoryCompressionStrategy {
             BudgetedHistoryCompressionStrategy(preserveRecentTurns, maxInputTokens, tokenizer, summaryParams, onCompression)
 
         /**
+         * Same as the overload without [lookBack], and also lets the model look up the messages which were replaced.
+         * No other strategy offers this.
+         *
+         * Replaced messages are recorded in [lookBack] after [onCompression] returns. A failed or cancelled compression
+         * restores the original prompt and records nothing. Explicit memory is not recorded, because it stays in the
+         * prompt. Register [HistoryLookBack.tools] from the first request of every conversation.
+         */
+        @JvmStatic
+        @KtLintIgnoreNaming
+        public fun Budgeted(
+            preserveRecentTurns: Int,
+            maxInputTokens: Int,
+            tokenizer: PromptTokenizer,
+            summaryParams: LLMParams? = null,
+            onCompression: ((Int, Int, Int) -> Unit)? = null,
+            lookBack: HistoryLookBack,
+        ): HistoryCompressionStrategy = BudgetedHistoryCompressionStrategy(
+            preserveRecentTurns,
+            maxInputTokens,
+            tokenizer,
+            summaryParams,
+            onCompression,
+            lookBack,
+        )
+
+        /**
          * [WholeHistoryMultipleSystemMessages] is a concrete implementation of the [HistoryCompressionStrategy]
          * that handles scenarios where the conversation history contains multiple system messages.
          *
