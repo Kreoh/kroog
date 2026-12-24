@@ -29,15 +29,18 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.net.http.WebSocket
 import java.net.http.WebSocketHandshakeException
+import java.nio.ByteBuffer
 import java.time.Duration
 import java.util.concurrent.CompletionException
 import java.util.concurrent.CompletionStage
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import kotlin.coroutines.resumeWithException
+import java.util.concurrent.Flow as JdkFlow
 
 internal const val LIVE_VOICE_CLIENT_NAME = "LiveVoiceClient"
 private const val TIMEOUT_SECONDS = 30L
+private const val MAX_BODY_BYTES = 1_048_576
 private val callId = Regex("[A-Za-z0-9_-]+")
 
 internal fun liveVoiceHttpClient(): HttpClient =
@@ -91,10 +94,18 @@ internal suspend fun HttpClient.postLiveVoice(
         .apply { headers.forEach { (name, value) -> header(name, value) } }
         .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
         .build()
-    val exchange = sendAsync(request, HttpResponse.BodyHandlers.ofString())
+    return exchange(request)
+}
+
+/** Sends a request once and cancels it with the caller. Every failure is a [KoogHttpClientException]. */
+internal suspend fun HttpClient.exchange(
+    request: HttpRequest,
+    timeoutSeconds: Long = TIMEOUT_SECONDS,
+): HttpResponse<String> {
+    val exchange = sendAsync(request) { LimitedBody() }
     val response = try {
         // HttpRequest.timeout stops at the response headers. This limit also covers the body.
-        exchange.copy().orTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS).await()
+        exchange.copy().orTimeout(timeoutSeconds, TimeUnit.SECONDS).await()
     } catch (failure: IOException) {
         throw unanswered(failure)
     } catch (failure: TimeoutException) {
@@ -104,6 +115,26 @@ internal suspend fun HttpClient.postLiveVoice(
     }
     if (response.statusCode() !in 200..299) throw refused(response)
     return response
+}
+
+/** Reads text up to a size that no expected answer reaches, and fails instead of buffering more. */
+private class LimitedBody(
+    private val text: HttpResponse.BodySubscriber<String> = HttpResponse.BodySubscribers.ofString(Charsets.UTF_8),
+) : HttpResponse.BodySubscriber<String> by text {
+    private lateinit var subscription: JdkFlow.Subscription
+    private var remaining = MAX_BODY_BYTES
+
+    override fun onSubscribe(subscription: JdkFlow.Subscription) {
+        this.subscription = subscription
+        text.onSubscribe(subscription)
+    }
+
+    override fun onNext(item: List<ByteBuffer>) {
+        remaining -= item.sumOf(ByteBuffer::remaining)
+        if (remaining >= 0) return text.onNext(item)
+        subscription.cancel()
+        text.onError(IOException("The answer is too large"))
+    }
 }
 
 /** Attaches to a call. A call that is still starting is refused with 404 or 503, and attaching cannot start another one. */

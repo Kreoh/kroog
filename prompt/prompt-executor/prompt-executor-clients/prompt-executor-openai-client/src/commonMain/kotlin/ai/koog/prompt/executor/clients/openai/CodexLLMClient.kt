@@ -46,22 +46,64 @@ public class CodexCredentials(public val accessToken: String, public val account
 /** HTTP clients accept these characters in any header value, so their errors never quote a secret that passes this check. */
 internal fun String.isVisibleAscii(): Boolean = all { it in '!'..'~' }
 
-/** The headers that identify the account and client on every Codex request. */
-internal fun CodexCredentials.identityHeaders(): Map<String, String> = mapOf(
-    "Authorization" to "Bearer $accessToken",
-    "ChatGPT-Account-Id" to accountId,
+/** The headers that identify the client on every Codex request. */
+internal val codexClientHeaders: Map<String, String> = mapOf(
     "originator" to "codex_cli_rs",
     "User-Agent" to "codex_cli_rs/0.0.0 kroog",
 )
 
-/** Supplies current credentials. Login and refresh belong to the caller or external Codex CLI. */
+/** The headers that identify the account and client. */
+internal fun CodexCredentials.identityHeaders(): Map<String, String> = codexClientHeaders + mapOf(
+    "Authorization" to "Bearer $accessToken",
+    "ChatGPT-Account-Id" to accountId,
+)
+
+/** Supplies the credentials for each request. A source may also renew the login behind them. */
 public fun interface CodexCredentialSource {
-    /** Reloads current credentials without performing login or OAuth refresh. */
+    /** Returns the credentials to use for the next request. */
     public suspend fun load(): CodexCredentials
+
+    /**
+     * Returns newer credentials after the provider answered [rejected] with 401. A request is repeated only if the
+     * access token differs. A source that cannot renew a login reloads it, because its owner may have renewed it.
+     */
+    public suspend fun renew(rejected: CodexCredentials): CodexCredentials = load()
 }
 
-/** Actionable credential failure with no credential contents or underlying parser error. */
-public class CodexAuthenticationException(message: String) : IllegalStateException(message)
+/**
+ * Credential failure that a person has to resolve, usually by signing in again. It contains no credentials,
+ * provider text or underlying parser error.
+ */
+public class CodexAuthenticationException(message: String, public val reason: Reason) : IllegalStateException(message) {
+    public constructor(message: String) : this(message, Reason.OTHER)
+
+    /** Why a sign-in or a login failed. */
+    public enum class Reason {
+        /** The provider does not offer sign-in with a code. */
+        DEVICE_CODE_UNAVAILABLE,
+
+        /** Nobody entered the code in time. */
+        DEVICE_CODE_EXPIRED,
+
+        /** The provider refused the sign-in. */
+        SIGN_IN_REFUSED,
+
+        /** No login is stored. */
+        SIGNED_OUT,
+
+        /** The login is too old to be renewed. */
+        LOGIN_EXPIRED,
+
+        /** The login was already renewed elsewhere, and the result is not in the store. */
+        LOGIN_ALREADY_USED,
+
+        /** The login was revoked. */
+        LOGIN_REVOKED,
+
+        /** Any other rejected or unusable credentials. */
+        OTHER,
+    }
+}
 
 /** Sanitised transport/protocol error. Provider bodies and request headers are deliberately excluded. */
 public class CodexTransportException(message: String) : IllegalStateException(message)
@@ -69,7 +111,7 @@ public class CodexTransportException(message: String) : IllegalStateException(me
 /**
  * Codex account Responses transport using Kroog's existing Responses conversion and stream assembly.
  * Every request streams with store=false, including [execute]. Tool execution remains owned by Kroog.
- * Credentials are explicit and reloaded for each collection; this client never launches the Codex CLI.
+ * Credentials are explicit and loaded for each collection; this client never launches the Codex CLI.
  * Hosted Code Interpreter, hosted shell, moderation and embeddings require a different route.
  *
  * The supplied HTTP client must target the Codex backend (normally https://chatgpt.com/backend-api/codex/).
@@ -188,7 +230,7 @@ private class CodexHttpClient(
             val http = generateSequence(failure as Throwable?) { it.cause }
                 .filterIsInstance<KoogHttpClientException>().firstOrNull()
             if (http?.statusCode == 401 && attempt == 0L && !emitted) {
-                val refreshed = credentials.load()
+                val refreshed = credentials.renew(auth)
                 if (refreshed.accessToken != auth.accessToken) {
                     auth = refreshed
                     true
@@ -203,7 +245,7 @@ private class CodexHttpClient(
             val http = generateSequence(failure as Throwable?) { it.cause }
                 .filterIsInstance<KoogHttpClientException>().firstOrNull()
             if (http?.statusCode == 401 || http?.statusCode == 403) {
-                throw CodexAuthenticationException("Codex authentication rejected. Refresh the configured account with the Codex CLI and retry.")
+                throw CodexAuthenticationException(CODEX_REJECTED)
             }
             generateSequence(failure as Throwable?) { it.cause }
                 .filterIsInstance<CodexTransportException>().firstOrNull()?.let { throw it }
@@ -217,6 +259,8 @@ private class CodexHttpClient(
         }
     }
 }
+
+internal const val CODEX_REJECTED = "Codex authentication rejected. Sign in again or refresh the configured account, then retry."
 
 private const val AUDIO_TOO_LARGE = "The recordings in this Codex request are too large. Send fewer or shorter recordings."
 

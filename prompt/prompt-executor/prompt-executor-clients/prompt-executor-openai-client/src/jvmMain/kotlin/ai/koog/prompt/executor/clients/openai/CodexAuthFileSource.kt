@@ -11,10 +11,10 @@ import kotlinx.serialization.json.longOrNull
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Instant
-import java.util.Base64
 
 /**
- * Reloads a specific Codex CLI auth.json on every request. No home-directory or environment fallback is used.
+ * Reloads an auth.json that the external Codex CLI signs in and renews. To do both without the CLI, use
+ * [CodexLoginSource] with a [CodexAuthFileStore]. The file is read on every request. No home-directory or environment fallback is used.
  * Configure file-based credential storage in the external CLI; keychain credentials are not supported.
  * Tokens expiring within five minutes fail closed so the CLI can refresh them before a sustained run.
  */
@@ -31,7 +31,7 @@ public class CodexAuthFileSource(private val path: Path) : CodexCredentialSource
             val tokens = root["tokens"]?.jsonObject ?: fail("file does not contain Codex account tokens")
             val token = tokens["access_token"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
                 ?: fail("access token is missing")
-            val claims = jwtClaims(token)
+            val claims = codexClaims(token) ?: fail("access token is malformed")
             val expiry = claims["exp"]?.jsonPrimitive?.longOrNull ?: fail("token expiry is missing or malformed")
             if (expiry <= Instant.now().epochSecond + 300) fail("access token is expired or expires soon")
             val account = tokens["account_id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
@@ -44,14 +44,6 @@ public class CodexAuthFileSource(private val path: Path) : CodexCredentialSource
         } catch (_: Exception) {
             fail("file contains malformed account credentials")
         }
-    }
-
-    private fun jwtClaims(token: String): JsonObject = try {
-        val parts = token.split('.')
-        if (parts.size != 3) fail("access token is malformed")
-        Json.parseToJsonElement(String(Base64.getUrlDecoder().decode(parts[1]), Charsets.UTF_8)).jsonObject
-    } catch (_: Exception) {
-        fail("access token is malformed")
     }
 
     private fun fail(reason: String): Nothing = throw CodexAuthenticationException(

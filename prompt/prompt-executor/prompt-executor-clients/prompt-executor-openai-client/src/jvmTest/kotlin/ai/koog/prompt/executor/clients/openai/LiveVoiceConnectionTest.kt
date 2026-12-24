@@ -361,21 +361,24 @@ internal class FakeWebSocket : WebSocket {
     override fun isInputClosed(): Boolean = aborted
 }
 
-/** Records setup requests. The last reply repeats, so an unexpected retry is answered and counted. */
-internal class SetupServer(private vararg val replies: Reply) : AutoCloseable {
+/** Records requests and answers one at a time. The last of several replies repeats, so an unexpected retry is counted. */
+internal class SetupServer(private val answer: (Received) -> Reply) : AutoCloseable {
+    constructor(vararg replies: Reply) : this(inOrder(replies.toMutableList()))
+
     class Reply(val status: Int, val body: String, val headers: Map<String, String> = emptyMap())
     class Received(val method: String, val uri: String, val headers: Map<String, String>, val body: String)
 
     val requests = CopyOnWriteArrayList<Received>()
     private val server = HttpServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0).apply {
         createContext("/") { exchange ->
-            requests += Received(
+            val received = Received(
                 exchange.requestMethod,
                 exchange.requestURI.toString(),
                 exchange.requestHeaders.entries.associate { (name, values) -> name.lowercase() to values.single() },
                 exchange.requestBody.readBytes().decodeToString(),
             )
-            val reply = replies[minOf(requests.size, replies.size) - 1]
+            requests += received
+            val reply = answer(received)
             reply.headers.forEach { (name, value) -> exchange.responseHeaders.add(name, value) }
             val body = reply.body.encodeToByteArray()
             exchange.sendResponseHeaders(reply.status, if (body.isEmpty()) -1 else body.size.toLong())
@@ -386,6 +389,11 @@ internal class SetupServer(private vararg val replies: Reply) : AutoCloseable {
     val url = "http://127.0.0.1:${server.address.port}"
 
     override fun close() = server.stop(0)
+
+    private companion object {
+        fun inOrder(replies: MutableList<Reply>): (Received) -> Reply =
+            { if (replies.size > 1) replies.removeAt(0) else replies.single() }
+    }
 }
 
 /** Answers one WebSocket handshake at a time. The connection is dropped without a close frame when [script] returns. */

@@ -19,10 +19,9 @@ val client = CodexLLMClient(
 )
 ```
 
-Use the Codex CLI to sign in with file-based credential storage under the chosen
-`CODEX_HOME`. The client reads that file for each request, but does not perform
-OAuth refresh. Keep the account refreshed externally through the Codex CLI;
-expired or rejected credentials produce an actionable authentication failure.
+`CodexAuthFileSource` reads a file that the Codex CLI signs in and renews, so the CLI must be installed and use file-based credential storage under the chosen `CODEX_HOME`. To sign people in without the CLI, see [Sign in without the Codex CLI](#sign-in-without-the-codex-cli).
+
+Expired or rejected credentials produce an actionable authentication failure.
 Credentials must not be committed or included in diagnostics. HTTP decorators
 must redact authentication headers.
 
@@ -44,6 +43,47 @@ capabilities rather than using the ordinary OpenAI API profile. Codex's shared
 context includes output; an unknown output ceiling is not an unlimited allowance.
 Token usage is reported when supplied by the backend. Subscription allowance is
 not an API-dollar price, and unavailable monetary cost must not be treated as zero.
+
+## Sign in without the Codex CLI
+
+Kroog can sign people in to ChatGPT with a code, keep their logins renewed and sign them out. This is available on the JVM only and suits a server with several people as well as a single person.
+
+```kotlin
+import ai.koog.http.client.java.JavaKoogHttpClient
+import ai.koog.prompt.executor.clients.openai.CodexAuthFileStore
+import ai.koog.prompt.executor.clients.openai.CodexLLMClient
+import ai.koog.prompt.executor.clients.openai.CodexLoginClient
+import ai.koog.prompt.executor.clients.openai.CodexLoginSource
+import java.nio.file.Path
+
+val logins = CodexLoginClient()
+val store = CodexAuthFileStore(Path.of("/configured/account/auth.json"))
+val source = CodexLoginSource(store, logins)
+
+suspend fun signIn(show: (page: String, code: String) -> Unit) {
+    val code = logins.requestDeviceCode()
+    show(code.verificationUrl, code.userCode)
+    store.replace(logins.awaitLogin(code))
+}
+
+val client = CodexLLMClient(source, JavaKoogHttpClient.Factory())
+
+suspend fun showUsage() {
+    logins.usage(source).windows.forEach { println("${it.usedPercent}% used, resets at ${it.resetsAt}") }
+}
+```
+
+- `awaitLogin` waits until the person has entered the code, for at most 15 minutes. Cancel its coroutine to stop earlier. Show a code only to the person who asked for it, because entering it gives the application access to their account.
+- `CodexLogin` provides the account ID, email address and plan. Its email address, plan and tokens are personal data, and the refresh token gives lasting access, so store it like a password.
+- `CodexLoginSource` works with `CodexLLMClient` and `CodexLiveVoiceClient`. It renews the login five minutes before the access token expires and after a 401. Each renewal replaces the refresh token, and the new login is stored before it is used.
+- Share one source per login among all clients and requests. Two sources, two server processes or a running Codex CLI with the same login could renew it twice, which can end the login.
+- `signOut` revokes the login at OpenAI and removes it from the store, even if OpenAI cannot be reached.
+
+Implement `CodexLoginStore` to keep logins elsewhere, with one store per person. Its two functions read and replace one login, for example in a database row that holds the three tokens and the account ID. `CodexAuthFileStore` uses the format of the Codex CLI's `auth.json` and keeps fields it does not know. It replaces the file atomically and makes it readable by its owner only. The folder must exist and be writable.
+
+A `CodexAuthenticationException` needs a person. Its `reason` tells a missing, expired or refused code from a login that is too old, already used, revoked or missing. A `CodexTransportException` is a failure that may pass, and the stored login stays as it was. Neither contains tokens, codes or text from the provider.
+
+OpenAI does not document these requests, so they can change without notice. Some workspaces do not allow sign-in with a code, and a person may first have to enable it in the ChatGPT security settings.
 
 ## Recordings and live voice
 
