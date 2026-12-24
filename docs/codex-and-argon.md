@@ -109,10 +109,12 @@ suspend fun startCall(browserSdpOffer: String): LiveVoiceSession = voice.createS
 )
 ```
 
-Events, `say` and `end` work as described in [Live voice conversations](../prompt/prompt-executor/prompt-executor-clients/prompt-executor-openai-client/Module.md#live-voice-conversations). The Codex route differs in these ways:
+Events, `say`, `instruct` and `end` work as described in [Live voice conversations](../prompt/prompt-executor/prompt-executor-clients/prompt-executor-openai-client/Module.md#live-voice-conversations). The Codex route differs in these ways:
 
 - `voice` names the voice for one call. Null keeps the voice chosen in the ChatGPT account.
 - Kroog sends `instructions` as a developer message, because the voice does not follow the instructions field on this route.
+- Transcript fragments carry the provider's item ID, and `endsTurn` marks the end of a speaker's turn.
+- The route has no command for instructions during a call. `instruct` sends the text as something to respond to, like `say`, so its effect is limited to the next answer and is not guaranteed.
 - The provider may close the connection without an `Ended` event, and `Failure` contains only the error code.
 - Refusals are reported as `CodexAuthenticationException` or `CodexTransportException`, without the provider's text.
 - The account token is sent to `chatgpt.com` for setup and to `api.openai.com` for `connect`.

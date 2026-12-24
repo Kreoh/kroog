@@ -48,8 +48,8 @@ public class CodexLiveVoiceClient internal constructor(
                     put("ack_filler", false)
                 }
                 // Codex accepts the instructions field but the voice does not follow it, only developer messages.
-                val messages = listOfNotNull(options.instructions, options.openingInstructions)
-                if (messages.isNotEmpty()) put("initial_items", developerMessages(messages))
+                val messages = startMessages(options.instructions, options.userContext, options.openingInstructions)
+                if (messages.isNotEmpty()) put("initial_items", messages)
             }
         }
         val response = credentials.authorised("voice request") { httpClient.postLiveVoice(uri, it.voiceHeaders(), body) }
@@ -108,11 +108,11 @@ internal class CodexLiveVoiceProtocol : LiveVoiceProtocol {
     private val turns = mutableMapOf<String, String>()
 
     override fun event(message: JsonObject): LiveVoiceEvent? = when (message.text("type")) {
-        "input_transcript.added" -> message.text("item", "text")?.let { transcript(USER, it) }
-        "output_transcript.added" -> message.text("item", "text")?.let { transcript(ASSISTANT, it) }
+        "input_transcript.added" -> transcript(USER, message)
+        "output_transcript.added" -> transcript(ASSISTANT, message)
         "turn.done" -> message.text("turn", "role")?.let { role ->
-            missingEnd(turns.remove(role).orEmpty(), message.text("turn", "transcript").orEmpty())
-                ?.let { spoken(role, it) }
+            val end = missingEnd(turns.remove(role).orEmpty(), message.text("turn", "transcript").orEmpty())
+            spoken(role, end, endsTurn = true)
         }
         "session.closed" ->
             LiveVoiceEvent.Ended(message.text("reason"), message.text("usage", "seconds")?.toDoubleOrNull())
@@ -120,22 +120,33 @@ internal class CodexLiveVoiceProtocol : LiveVoiceProtocol {
         else -> null
     }
 
-    private fun transcript(role: String, text: String): LiveVoiceEvent? {
+    private fun transcript(role: String, message: JsonObject): LiveVoiceEvent? {
+        val text = message.text("item", "text") ?: return null
         turns[role] = turns[role].orEmpty() + text
-        return spoken(role, text)
+        return spoken(role, text, message)
     }
 
     /** The final text can hold words or punctuation that no fragment carried. A final that differs earlier is not repeated. */
-    private fun missingEnd(emitted: String, final: String): String? =
-        final.takeIf { it.startsWith(emitted) }?.removePrefix(emitted)?.takeIf(String::isNotEmpty)
+    private fun missingEnd(emitted: String, final: String): String =
+        if (final.startsWith(emitted)) final.removePrefix(emitted) else ""
 
-    private fun spoken(role: String, text: String): LiveVoiceEvent? = when (role) {
-        USER -> LiveVoiceEvent.UserTranscript(text)
-        ASSISTANT -> LiveVoiceEvent.AssistantTranscript(text)
-        else -> null
+    private fun spoken(
+        role: String,
+        text: String,
+        fragment: JsonObject? = null,
+        endsTurn: Boolean = false,
+    ): LiveVoiceEvent? {
+        val start = fragment?.milliseconds("start_ms")
+        val end = fragment?.milliseconds("end_ms")
+        val item = fragment?.text("item", "id")
+        return when (role) {
+            USER -> LiveVoiceEvent.UserTranscript(text, start, end, item, endsTurn)
+            ASSISTANT -> LiveVoiceEvent.AssistantTranscript(text, start, end, item, endsTurn)
+            else -> null
+        }
     }
 
-    override fun speech(text: String): List<JsonObject> = spokenRequest(text).chunkedByUtf8Bytes(500).map { chunk ->
+    override fun instruction(text: String): List<JsonObject> = text.chunkedByUtf8Bytes(500).map { chunk ->
         buildJsonObject {
             put("type", "session.context.append")
             put("content", inputText(chunk))

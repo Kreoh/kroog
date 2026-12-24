@@ -51,7 +51,8 @@ internal interface LiveVoiceProtocol {
     /** Returns null for audio copies and for events that callers do not need. */
     fun event(message: JsonObject): LiveVoiceEvent?
 
-    fun speech(text: String): List<JsonObject>
+    /** Messages that tell the model to do something at once. */
+    fun instruction(text: String): List<JsonObject>
 
     fun lost(status: Int? = null, reason: String? = null, cause: Throwable? = null): Exception
 }
@@ -62,11 +63,13 @@ internal fun String.isLiveVoiceCallId(): Boolean = callId.matches(this)
 /** Text without this request often stays unspoken, because the model treats it as information only. */
 internal fun spokenRequest(text: String): String = "Immediately say the following exactly and in full: $text"
 
-internal fun developerMessages(texts: List<String>): JsonArray = buildJsonArray {
-    texts.forEach { text ->
+/** The messages before the call. The opening instruction comes last, because the voice should act on it. */
+internal fun startMessages(instructions: String?, userContext: String?, opening: String?): JsonArray = buildJsonArray {
+    listOf("developer" to instructions, "user" to userContext, "developer" to opening).forEach { (role, text) ->
+        if (text == null) return@forEach
         addJsonObject {
             put("type", "message")
-            put("role", "developer")
+            put("role", role)
             put("content", inputText(text))
         }
     }
@@ -82,6 +85,8 @@ internal fun inputText(text: String): JsonArray = buildJsonArray {
 internal fun JsonObject.text(vararg path: String): String? =
     (path.fold<String, JsonElement?>(this) { element, name -> (element as? JsonObject)?.get(name) } as? JsonPrimitive)
         ?.contentOrNull
+
+internal fun JsonObject.milliseconds(name: String): Long? = text(name)?.toLongOrNull()
 
 /** Sends the setup request once. Every failure is a [KoogHttpClientException]. */
 internal suspend fun HttpClient.postLiveVoice(
@@ -238,8 +243,13 @@ internal class LiveVoiceSocket(
 
     override suspend fun say(text: String) {
         require(text.isNotBlank()) { "The voice needs text to say" }
+        instruct(spokenRequest(text))
+    }
+
+    override suspend fun instruct(text: String) {
+        require(text.isNotBlank()) { "The voice needs an instruction" }
         // The JDK refuses half a surrogate pair with the same exception as a lost connection. This replaces it with "?".
-        send(protocol.speech(text.encodeToByteArray().decodeToString()))
+        send(protocol.instruction(text.encodeToByteArray().decodeToString()))
     }
 
     override suspend fun end() = send(listOf(buildJsonObject { put("type", "session.close") }))

@@ -35,6 +35,7 @@ class OpenAILiveVoiceClientTest {
                     voice = "senda",
                     model = "gpt-live-custom",
                     safetyIdentifier = "hash",
+                    userContext = "We talk about food",
                 ),
             )
 
@@ -51,7 +52,8 @@ class OpenAILiveVoiceClientTest {
                     {"session":{
                        "model":"gpt-live-custom",
                        "instructions":"Speak slowly",
-                       "input":[{"type":"message","role":"developer","content":[{"type":"input_text","text":"Greet the user"}]}],
+                       "input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"We talk about food"}]},
+                                {"type":"message","role":"developer","content":[{"type":"input_text","text":"Greet the user"}]}],
                        "audio":{"output":{"voice":"senda"}},
                        "safety_identifier":"hash",
                        "client":{"data_channel":{"allowed_client_events":["session.close","session.input_audio.mute","session.input_audio.unmute"]}}},

@@ -54,14 +54,14 @@ class LiveVoiceConnectionTest {
     fun testOpenAIEventsFromSplitFrames() = runTest {
         val call = FakeCall(OpenAILiveVoiceProtocol)
         call.receiveSplit("""{"type":"session.started"}""")
-        call.receiveSplit("""{"type":"session.input_transcript.delta","delta":"Hola, buenos días","start_ms":1}""")
+        call.receiveSplit("""{"type":"session.input_transcript.delta","delta":"Hola, buenos días","start_ms":1,"end_ms":900}""")
         call.receiveSplit("""{"type":"session.output_audio.delta","delta":"AAAA"}""")
         call.receiveSplit("""{"type":"session.output_transcript.delta","delta":" ¿Qué tal?"}""")
         call.receiveSplit("""{"type":"error","error":{"code":"too_long","message":"Too many tokens"}}""")
         call.receiveSplit("""{"type":"session.closed","reason":"close_requested","usage":{"seconds":12.5}}""")
 
         val failure = LiveVoiceEvent.Failure("too_long", "Too many tokens")
-        assertEquals(listOf(userText, voiceText, failure, ended), call.connection.events.toList())
+        assertEquals(listOf(userText.copy(startMs = 1, endMs = 900), voiceText, failure, ended), call.connection.events.toList())
         assertEquals(18, call.socket.requested)
         assertEquals(1000, call.socket.closeStatus)
         assertTrue(call.socket.aborted)
@@ -143,10 +143,21 @@ class LiveVoiceConnectionTest {
     }
 
     @Test
+    fun testOpenAIInstructionIsSentUnchanged() = runTest {
+        val call = FakeCall(OpenAILiveVoiceProtocol)
+        call.connection.instruct("Say that again more simply.")
+        assertEquals(
+            listOf("""{"type":"session.instructions.append","delegation_id":null,"content":"Say that again more simply."}"""),
+            call.socket.sent,
+        )
+    }
+
+    @Test
     fun testBlankSpeechIsRejected() = runTest {
         for (protocol in protocols()) {
             val call = FakeCall(protocol)
             assertFailsWith<IllegalArgumentException> { call.connection.say(" \n") }
+            assertFailsWith<IllegalArgumentException> { call.connection.instruct(" \n") }
             assertEquals(emptyList(), call.socket.sent)
         }
     }

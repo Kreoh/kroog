@@ -38,6 +38,8 @@ public interface LiveVoiceClient {
  *   or with a Codex login the voice chosen in the ChatGPT account.
  * @property model Null selects the route's default.
  * @property safetyIdentifier Stable, hashed end-user ID for the OpenAI API, at most 128 characters. Codex does not receive it.
+ * @property userContext Text from the user's side, such as what they want to talk about. The voice receives it as an
+ *   earlier message of the user, not as an instruction.
  */
 public data class LiveVoiceOptions(
     public val instructions: String? = null,
@@ -45,6 +47,7 @@ public data class LiveVoiceOptions(
     public val voice: String? = null,
     public val model: String? = null,
     public val safetyIdentifier: String? = null,
+    public val userContext: String? = null,
 )
 
 /**
@@ -75,6 +78,16 @@ public interface LiveVoiceConnection : AutoCloseable {
      */
     public suspend fun say(text: String)
 
+    /**
+     * Adds an instruction during the call, such as "Say that again more simply." It does not replace earlier
+     * instructions. The conditions of [say] for the text, its length, refusals and cancellation apply here too.
+     *
+     * The OpenAI API has a command for instructions. Codex has none, so the voice receives the text as something to
+     * respond to. There, use it for the next answer and do not rely on it for the rest of the call.
+     */
+    public suspend fun instruct(text: String): Unit =
+        throw UnsupportedOperationException("This connection does not support instructions during a call")
+
     /** Asks the provider to end the call for everyone. Keep collecting [events] until it completes. */
     public suspend fun end()
 
@@ -84,11 +97,34 @@ public interface LiveVoiceConnection : AutoCloseable {
 
 /** What the server learns about a running call. */
 public sealed interface LiveVoiceEvent {
-    /** A fragment of what the user said. Append fragments unchanged. */
-    public data class UserTranscript(public val text: String) : LiveVoiceEvent
+    /**
+     * A fragment of what the user said. Append fragments of one speaker unchanged and in arrival order.
+     *
+     * Both speakers can talk at the same time and text can arrive late, so place it by [startMs] and [endMs]. They
+     * count milliseconds from the start of the call, for both speakers. The provider sends no order of the turns.
+     *
+     * @property startMs When the fragment starts, approximately, or null if the provider did not say.
+     * @property endMs When the fragment ends, approximately, or null if the provider did not say.
+     * @property itemId The provider's ID for the fragment's item. Only Codex sends one.
+     * @property endsTurn Whether the speaker's turn is complete with this fragment, whose text can then be empty.
+     *   Only Codex reports this. With the OpenAI API the application decides how to group the fragments.
+     */
+    public data class UserTranscript(
+        public val text: String,
+        public val startMs: Long? = null,
+        public val endMs: Long? = null,
+        public val itemId: String? = null,
+        public val endsTurn: Boolean = false,
+    ) : LiveVoiceEvent
 
-    /** A fragment of what the voice said. Append fragments unchanged. */
-    public data class AssistantTranscript(public val text: String) : LiveVoiceEvent
+    /** A fragment of what the voice said, with the same properties as [UserTranscript]. */
+    public data class AssistantTranscript(
+        public val text: String,
+        public val startMs: Long? = null,
+        public val endMs: Long? = null,
+        public val itemId: String? = null,
+        public val endsTurn: Boolean = false,
+    ) : LiveVoiceEvent
 
     /** The provider confirmed the end. Codex may only close the connection instead. */
     public data class Ended(public val reason: String?, public val seconds: Double?) : LiveVoiceEvent
