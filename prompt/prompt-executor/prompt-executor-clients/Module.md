@@ -44,7 +44,7 @@ Resolve catalogue contract gaps before release, then verify discovery through st
 
 Add the confirmed published JVM dependency for the client you want to use.
 These examples use stable or beta revision 15, as appropriate. The current
-source prepares unpublished `1.4.0-kroog.3` and `1.4.0-beta-kroog.3`.
+source prepares unpublished `1.4.0-kroog.4` and `1.4.0-beta-kroog.4`.
 Use the POM-based Maven Central repository settings in [PUBLISHING.md](../../../PUBLISHING.md).
 
 ```kotlin

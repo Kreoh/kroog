@@ -1,3 +1,26 @@
+# Kroog 1.4.0-kroog.4
+
+Based on Koog 1.4.0. Stable modules use `1.4.0-kroog.4` and beta modules use `1.4.0-beta-kroog.4`.
+
+## Codex sign-in
+
+- Sign people in to ChatGPT with a code on the JVM, without the Codex CLI. `CodexLoginClient` requests the code, waits until the person has entered it and returns a `CodexLogin` with the account ID, email address and plan. It also reads how much of the plan's usage limits is used and when they reset. OpenAI does not document these requests, so they can change without notice. See [Sign in without the Codex CLI](docs/codex-and-argon.md#sign-in-without-the-codex-cli).
+- `CodexLoginSource` supplies a stored login to `CodexLLMClient` and `CodexLiveVoiceClient`. It renews the login before the access token expires and after a 401, stores the new login before using it, and signs out by revoking the login at OpenAI. Share one source per login, because each refresh token works only once.
+- `CodexLoginStore` lets an application keep logins where it wants. `CodexAuthFileStore` keeps one in the format of the Codex CLI's `auth.json`, readable by its owner only.
+- `CodexCredentialSource.renew` is called after a 401. Its default implementation loads the credentials again, as before.
+- `CodexAuthenticationException.reason` tells why a person has to act, for example because a code expired or a login was revoked.
+
+## Live voice
+
+- `UserTranscript` and `AssistantTranscript` carry `startMs` and `endMs`, so the fragments of both speakers can be put in the order in which they were spoken. With a Codex login they also carry the provider's `itemId`, and `endsTurn` marks the end of a speaker's turn. The OpenAI API sends neither.
+- `LiveVoiceConnection.instruct` adds an instruction during a call. A Codex login has no command for instructions, so the voice receives the text as something to respond to.
+- `LiveVoiceOptions.userContext` gives the voice text from the user's side before the call starts.
+
+## Compatibility
+
+- Recompile code that creates or copies `LiveVoiceOptions`, `UserTranscript` or `AssistantTranscript`, because their constructors and `copy` functions have new optional parameters. Source code stays compatible unless it passes one of the constructors as a function reference.
+- With a Codex login, a transcript event can now have empty text when it only marks the end of a turn.
+
 # Kroog 1.4.0-kroog.3
 
 Based on Koog 1.4.0. Stable modules use `1.4.0-kroog.3` and beta modules use `1.4.0-beta-kroog.3`.
