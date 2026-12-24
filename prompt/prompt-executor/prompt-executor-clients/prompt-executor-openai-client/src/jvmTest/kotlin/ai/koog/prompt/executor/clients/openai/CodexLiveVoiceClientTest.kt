@@ -26,6 +26,7 @@ class CodexLiveVoiceClientTest {
                     voice = "ambar",
                     model = "gpt-live-custom",
                     safetyIdentifier = "hash",
+                    userContext = "We talk about food",
                 ),
             )
 
@@ -46,6 +47,7 @@ class CodexLiveVoiceClientTest {
                       "delegation":{"type":"client","ack_filler":false},
                       "initial_items":[
                         {"type":"message","role":"developer","content":[{"type":"input_text","text":"Speak slowly"}]},
+                        {"type":"message","role":"user","content":[{"type":"input_text","text":"We talk about food"}]},
                         {"type":"message","role":"developer","content":[{"type":"input_text","text":"Greet the user"}]}]}}
                     """
                 ),
@@ -197,6 +199,31 @@ class CodexLiveVoiceClientTest {
     }
 
     @Test
+    fun testTranscriptKeepsPlaceAndItem() = runTest {
+        val call = FakeCall(CodexLiveVoiceProtocol())
+        call.receive("""{"type":"output_transcript.added","start_ms":400,"end_ms":600,"item":{"id":"item-2","text":"Buenos"}}""")
+        call.receive("""{"type":"input_transcript.added","start_ms":0,"end_ms":200,"item":{"id":"item-1","text":"Hola"}}""")
+        call.connection.close()
+        assertEquals(
+            listOf(
+                LiveVoiceEvent.AssistantTranscript("Buenos", 400, 600, "item-2"),
+                LiveVoiceEvent.UserTranscript("Hola", 0, 200, "item-1"),
+            ),
+            call.connection.events.toList(),
+        )
+    }
+
+    @Test
+    fun testInstructionIsSentAsContext() = runTest {
+        val call = FakeCall(CodexLiveVoiceProtocol())
+        call.connection.instruct("Say that again more simply.")
+        assertEquals(
+            json("""{"type":"session.context.append","content":[{"type":"input_text","text":"Say that again more simply."}]}"""),
+            json(call.socket.sent.single()),
+        )
+    }
+
+    @Test
     fun testFinalTranscriptAddsOnlyMissingEnd() = runTest {
         val call = FakeCall(CodexLiveVoiceProtocol())
         call.receive(user("Hola"))
@@ -218,11 +245,13 @@ class CodexLiveVoiceClientTest {
                 LiveVoiceEvent.AssistantTranscript("Buenos"),
                 LiveVoiceEvent.UserTranscript(" Ana"),
                 LiveVoiceEvent.AssistantTranscript(" días"),
-                LiveVoiceEvent.AssistantTranscript(", Ana."),
-                LiveVoiceEvent.UserTranscript("Sin fragmentos"),
+                LiveVoiceEvent.UserTranscript("", endsTurn = true),
+                LiveVoiceEvent.AssistantTranscript(", Ana.", endsTurn = true),
+                LiveVoiceEvent.UserTranscript("Sin fragmentos", endsTurn = true),
                 LiveVoiceEvent.AssistantTranscript("Vale"),
+                LiveVoiceEvent.AssistantTranscript("", endsTurn = true),
                 LiveVoiceEvent.UserTranscript("Otra"),
-                LiveVoiceEvent.UserTranscript(" vez"),
+                LiveVoiceEvent.UserTranscript(" vez", endsTurn = true),
             ),
             call.connection.events.toList(),
         )

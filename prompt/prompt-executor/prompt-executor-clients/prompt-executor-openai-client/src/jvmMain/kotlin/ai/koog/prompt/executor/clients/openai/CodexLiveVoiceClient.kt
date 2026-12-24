@@ -12,7 +12,7 @@ import java.nio.CharBuffer
 import java.nio.charset.CodingErrorAction
 
 /**
- * ChatGPT account voice. Credentials are reloaded for each request; login and renewal stay with the caller.
+ * ChatGPT account voice. Credentials are loaded for each request.
  * No way to limit the browser's commands is known on this route.
  *
  * The provider does not document this route, so it can change without notice. The account token is sent to
@@ -48,11 +48,11 @@ public class CodexLiveVoiceClient internal constructor(
                     put("ack_filler", false)
                 }
                 // Codex accepts the instructions field but the voice does not follow it, only developer messages.
-                val messages = listOfNotNull(options.instructions, options.openingInstructions)
-                if (messages.isNotEmpty()) put("initial_items", developerMessages(messages))
+                val messages = startMessages(options.instructions, options.userContext, options.openingInstructions)
+                if (messages.isNotEmpty()) put("initial_items", messages)
             }
         }
-        val response = authorised { httpClient.postLiveVoice(uri, it, body) }
+        val response = credentials.authorised("voice request") { httpClient.postLiveVoice(uri, it.voiceHeaders(), body) }
         val id = response.headers().firstValue("Location").orElse("").substringBefore('?').split('/')
             .lastOrNull { it.startsWith("rtc_") || uuid.matches(it) }
         if (id == null || !id.isLiveVoiceCallId()) throw CodexTransportException("Codex returned no valid voice call ID")
@@ -64,29 +64,8 @@ public class CodexLiveVoiceClient internal constructor(
     override suspend fun connect(sessionId: String): LiveVoiceConnection {
         require(sessionId.isLiveVoiceCallId()) { "Invalid voice call ID" }
         val uri = URI.create("$attachBaseUrl/v1/live/$sessionId")
-        return authorised { httpClient.attachLiveVoice(uri, it, CodexLiveVoiceProtocol()) }
-    }
-
-    /** Repeats a request once after a 401, and only if the caller has renewed the token meanwhile. */
-    private suspend fun <T> authorised(request: suspend (headers: Map<String, String>) -> T): T {
-        val current = credentials.load()
-        return try {
-            try {
-                request(current.voiceHeaders())
-            } catch (failure: KoogHttpClientException) {
-                if (failure.statusCode != 401) throw failure
-                val renewed = credentials.load()
-                if (renewed.accessToken == current.accessToken) throw failure
-                request(renewed.voiceHeaders())
-            }
-        } catch (failure: KoogHttpClientException) {
-            throw when (val status = failure.statusCode) {
-                401, 403 -> CodexAuthenticationException(
-                    "Codex authentication rejected. Refresh the configured account with the Codex CLI and retry."
-                )
-                null -> CodexTransportException("Codex voice request failed or timed out")
-                else -> CodexTransportException("Codex voice request failed (HTTP $status)")
-            }
+        return credentials.authorised("voice request") {
+            httpClient.attachLiveVoice(uri, it.voiceHeaders(), CodexLiveVoiceProtocol())
         }
     }
 
@@ -97,16 +76,43 @@ public class CodexLiveVoiceClient internal constructor(
     }
 }
 
+/** Repeats a request once after a 401, and only with a newer token. */
+internal suspend fun <T> CodexCredentialSource.authorised(
+    name: String,
+    request: suspend (CodexCredentials) -> T,
+): T {
+    val current = load()
+    return try {
+        try {
+            request(current)
+        } catch (failure: KoogHttpClientException) {
+            if (failure.statusCode != 401) throw failure
+            val renewed = renew(current)
+            if (renewed.accessToken == current.accessToken) throw failure
+            request(renewed)
+        }
+    } catch (failure: KoogHttpClientException) {
+        throw when (failure.statusCode) {
+            401, 403 -> CodexAuthenticationException(CODEX_REJECTED)
+            else -> failure.asCodexTransportFailure(name)
+        }
+    }
+}
+
+/** Keeps only the status, so no provider text can reach the caller. */
+internal fun KoogHttpClientException.asCodexTransportFailure(name: String): CodexTransportException =
+    CodexTransportException("Codex $name failed" + (statusCode?.let { " (HTTP $it)" } ?: " or timed out"))
+
 internal class CodexLiveVoiceProtocol : LiveVoiceProtocol {
     /** The text already emitted for each speaker's current turn. */
     private val turns = mutableMapOf<String, String>()
 
     override fun event(message: JsonObject): LiveVoiceEvent? = when (message.text("type")) {
-        "input_transcript.added" -> message.text("item", "text")?.let { transcript(USER, it) }
-        "output_transcript.added" -> message.text("item", "text")?.let { transcript(ASSISTANT, it) }
+        "input_transcript.added" -> transcript(USER, message)
+        "output_transcript.added" -> transcript(ASSISTANT, message)
         "turn.done" -> message.text("turn", "role")?.let { role ->
-            missingEnd(turns.remove(role).orEmpty(), message.text("turn", "transcript").orEmpty())
-                ?.let { spoken(role, it) }
+            val end = missingEnd(turns.remove(role).orEmpty(), message.text("turn", "transcript").orEmpty())
+            spoken(role, end, endsTurn = true)
         }
         "session.closed" ->
             LiveVoiceEvent.Ended(message.text("reason"), message.text("usage", "seconds")?.toDoubleOrNull())
@@ -114,22 +120,33 @@ internal class CodexLiveVoiceProtocol : LiveVoiceProtocol {
         else -> null
     }
 
-    private fun transcript(role: String, text: String): LiveVoiceEvent? {
+    private fun transcript(role: String, message: JsonObject): LiveVoiceEvent? {
+        val text = message.text("item", "text") ?: return null
         turns[role] = turns[role].orEmpty() + text
-        return spoken(role, text)
+        return spoken(role, text, message)
     }
 
     /** The final text can hold words or punctuation that no fragment carried. A final that differs earlier is not repeated. */
-    private fun missingEnd(emitted: String, final: String): String? =
-        final.takeIf { it.startsWith(emitted) }?.removePrefix(emitted)?.takeIf(String::isNotEmpty)
+    private fun missingEnd(emitted: String, final: String): String =
+        if (final.startsWith(emitted)) final.removePrefix(emitted) else ""
 
-    private fun spoken(role: String, text: String): LiveVoiceEvent? = when (role) {
-        USER -> LiveVoiceEvent.UserTranscript(text)
-        ASSISTANT -> LiveVoiceEvent.AssistantTranscript(text)
-        else -> null
+    private fun spoken(
+        role: String,
+        text: String,
+        fragment: JsonObject? = null,
+        endsTurn: Boolean = false,
+    ): LiveVoiceEvent? {
+        val start = fragment?.milliseconds("start_ms")
+        val end = fragment?.milliseconds("end_ms")
+        val item = fragment?.text("item", "id")
+        return when (role) {
+            USER -> LiveVoiceEvent.UserTranscript(text, start, end, item, endsTurn)
+            ASSISTANT -> LiveVoiceEvent.AssistantTranscript(text, start, end, item, endsTurn)
+            else -> null
+        }
     }
 
-    override fun speech(text: String): List<JsonObject> = spokenRequest(text).chunkedByUtf8Bytes(500).map { chunk ->
+    override fun instruction(text: String): List<JsonObject> = text.chunkedByUtf8Bytes(500).map { chunk ->
         buildJsonObject {
             put("type", "session.context.append")
             put("content", inputText(chunk))

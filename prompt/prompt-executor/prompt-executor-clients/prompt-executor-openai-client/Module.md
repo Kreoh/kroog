@@ -419,16 +419,22 @@ suspend fun finishLesson(call: LiveVoiceConnection) {
     call.say("We have one minute left.")
 }
 
+suspend fun simplify(call: LiveVoiceConnection) {
+    call.instruct("Say that again more simply.")
+}
+
 suspend fun hangUp(call: LiveVoiceConnection) {
     call.end()
 }
 ```
 
 - `say` asks the voice to speak a sentence at once. The wording is not guaranteed. Call it after the browser reports that it is connected. The model receives the text as part of an instruction, so do not pass untrusted text. The OpenAI API accepts up to 500 tokens per call.
+- `instruct` adds an instruction during the call. It does not replace the earlier ones, and the same limits apply as for `say`. The OpenAI API has a command for instructions, which influence the rest of the call. The Codex route has none: the voice receives the text as something to respond to, so use it there for the next answer only.
 - `end` ends the call for everyone. Keep collecting `events` until the flow completes. `close` only detaches the server, and the browser's call continues.
-- `events` supports one collector. Append transcript fragments unchanged. The flow fails if the connection is reported lost, so an incomplete transcript is not mistaken for a finished one. Some losses are never reported: the JDK's WebSocket client can miss a connection that drops directly after a message, and a network can fall silent. The flow would then never complete, so use `withTimeout` or `close` to limit the wait.
+- `events` supports one collector. Append the transcript fragments of each speaker unchanged. Both speakers can talk at once and fragments can arrive late, so place them by `startMs` and `endMs`, which count from the start of the call for both speakers. The OpenAI API sends no item ID and does not mark the end of a turn, so the application decides how to group fragments. With a Codex login, `itemId` holds the provider's item ID, and a fragment with `endsTurn` completes the speaker's turn. Its text can be empty. Neither route says which item came before another.
+- The flow of `events` fails if the connection is reported lost, so an incomplete transcript is not mistaken for a finished one. Some losses are never reported: the JDK's WebSocket client can miss a connection that drops directly after a message, and a network can fall silent. The flow would then never complete, so use `withTimeout` or `close` to limit the wait.
 
-`LiveVoiceOptions.voice` names the voice for one call. Null keeps the provider's default with an API key, or the voice chosen in the ChatGPT account with a Codex login. `model` defaults to `gpt-live-1.2` on the OpenAI API; a Codex login leaves the choice to the provider. `safetyIdentifier` is sent only to the OpenAI API. The browser may be able to read both instruction texts, so do not put secrets in them. Kroog does not answer the voice's requests for tools or delegated work, so tell the voice to answer by itself.
+`LiveVoiceOptions.voice` names the voice for one call. Null keeps the provider's default with an API key, or the voice chosen in the ChatGPT account with a Codex login. `model` defaults to `gpt-live-1.2` on the OpenAI API; a Codex login leaves the choice to the provider. `safetyIdentifier` is sent only to the OpenAI API. `userContext` gives the voice text from the user's side, such as what they want to talk about, as an earlier message of the user. Use it instead of the instruction texts for anything the user wrote. The browser may be able to read both instruction texts, so do not put secrets in them. Kroog does not answer the voice's requests for tools or delegated work, so tell the voice to answer by itself.
 
 `createSession` fails if the provider does not answer within 30 seconds. The same limit applies to each attempt of `connect`, which tries again for about a second while a call is still starting. Use `withTimeout` for a shorter limit. OpenAI also limits the length of a call and ends it with the reason `expired` in `LiveVoiceEvent.Ended`. OpenAI documents a limit of two hours for a connected call and mentions it only with outbound telephone calls. For a browser call, rely on `session.expires_at` in the `session.started` event, which gives the time as a Unix timestamp in seconds.
 

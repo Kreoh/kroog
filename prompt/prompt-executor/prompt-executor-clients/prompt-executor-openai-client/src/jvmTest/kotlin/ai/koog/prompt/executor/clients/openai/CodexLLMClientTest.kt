@@ -327,6 +327,23 @@ class CodexLLMClientTest {
     }
 
     @Test
+    fun testUnauthorizedRequestAsksSourceToRenewRejectedToken() = runTest {
+        val rejectedTokens = mutableListOf<String>()
+        val renewing = object : CodexCredentialSource {
+            override suspend fun load() = CodexCredentials("old-token", "account-1")
+
+            override suspend fun renew(rejected: CodexCredentials): CodexCredentials {
+                rejectedTokens += rejected.accessToken
+                return CodexCredentials("new-token", "account-1")
+            }
+        }
+        val http = Transport(listOf(text, completed), firstFailure = KoogHttpClientException(statusCode = 401))
+        CodexLLMClient(renewing, http).execute(prompt, model)
+        assertEquals(listOf("old-token"), rejectedTokens)
+        assertEquals("Bearer new-token", http.headers.last()["Authorization"])
+    }
+
+    @Test
     fun testCredentialReloadFailureAfterUnauthorizedPreservesRefreshGuidance() = runTest {
         for (reason in listOf("expired", "malformed")) {
             var loads = 0

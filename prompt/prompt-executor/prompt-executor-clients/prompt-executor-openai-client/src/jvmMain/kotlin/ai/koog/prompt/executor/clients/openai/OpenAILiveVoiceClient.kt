@@ -37,7 +37,8 @@ public class OpenAILiveVoiceClient(
             putJsonObject("session") {
                 put("model", options.model ?: "gpt-live-1.2")
                 options.instructions?.let { put("instructions", it) }
-                options.openingInstructions?.let { put("input", developerMessages(listOf(it))) }
+                val messages = startMessages(null, options.userContext, options.openingInstructions)
+                if (messages.isNotEmpty()) put("input", messages)
                 options.voice?.let { voice ->
                     putJsonObject("audio") { putJsonObject("output") { put("voice", voice) } }
                 }
@@ -79,19 +80,23 @@ public class OpenAILiveVoiceClient(
 
 internal object OpenAILiveVoiceProtocol : LiveVoiceProtocol {
     override fun event(message: JsonObject): LiveVoiceEvent? = when (message.text("type")) {
-        "session.input_transcript.delta" -> message.text("delta")?.let(LiveVoiceEvent::UserTranscript)
-        "session.output_transcript.delta" -> message.text("delta")?.let(LiveVoiceEvent::AssistantTranscript)
+        "session.input_transcript.delta" -> message.text("delta")?.let {
+            LiveVoiceEvent.UserTranscript(it, message.milliseconds("start_ms"), message.milliseconds("end_ms"))
+        }
+        "session.output_transcript.delta" -> message.text("delta")?.let {
+            LiveVoiceEvent.AssistantTranscript(it, message.milliseconds("start_ms"), message.milliseconds("end_ms"))
+        }
         "session.closed" ->
             LiveVoiceEvent.Ended(message.text("reason"), message.text("usage", "seconds")?.toDoubleOrNull())
         "error" -> LiveVoiceEvent.Failure(message.text("error", "code"), message.text("error", "message"))
         else -> null
     }
 
-    override fun speech(text: String): List<JsonObject> = listOf(
+    override fun instruction(text: String): List<JsonObject> = listOf(
         buildJsonObject {
             put("type", "session.instructions.append")
             put("delegation_id", JsonNull)
-            put("content", spokenRequest(text))
+            put("content", text)
         }
     )
 
