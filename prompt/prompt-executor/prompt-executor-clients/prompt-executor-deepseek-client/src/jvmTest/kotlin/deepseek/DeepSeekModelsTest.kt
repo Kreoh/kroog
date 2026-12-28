@@ -17,10 +17,19 @@ class DeepSeekModelsTest {
         val model = DeepSeekModels.DeepSeekV4_1Flash
         assertEquals("deepseek-flash", model.id)
         assertEquals(DeepSeekModels.DeepSeekV4Flash.copy(id = model.id), model)
+        assertEquals(1_048_576L, model.contextLength)
+        assertEquals(393_216L, model.maxOutputTokens)
         assertSame(model, DeepSeekModels.models.single { it.id == model.id })
         assertSame(model, DeepSeekModels.list().single { it.id == model.id })
         kotlin.test.assertTrue(model.supports(LLMCapability.Vision.Image))
         kotlin.test.assertFalse(DeepSeekModels.DeepSeekV4Pro.supports(LLMCapability.Vision.Image))
+    }
+
+    @Test
+    fun testV4ProReservesItsPublishedSharedContextAndOutputLimit() {
+        val model = DeepSeekModels.DeepSeekV4Pro
+        assertEquals(1_048_576L, model.contextLength)
+        assertEquals(393_216L, model.maxOutputTokens)
     }
 
     @Test
@@ -30,8 +39,8 @@ class DeepSeekModelsTest {
         assertSame(LLMProvider.DeepSeek, model.provider)
         assertSame(model, DeepSeekModels.models.single { it.id == model.id })
         assertSame(model, DeepSeekModels.list().single { it.id == model.id })
-        assertEquals(1_000_000L, model.contextLength)
-        assertEquals(384_000L, model.maxOutputTokens)
+        assertEquals(1_048_576L, model.contextLength)
+        assertEquals(393_216L, model.maxOutputTokens)
         assertEquals(
             listOf(
                 LLMCapability.Completion,

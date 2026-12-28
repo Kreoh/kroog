@@ -224,8 +224,9 @@ public object AnthropicModels : LLModelDefinitions {
             LLMCapability.Thinking,
             LLMCapability.PromptCaching,
         ),
+        // https://platform.claude.com/docs/en/models/overview (1M shared context, 128K output).
         contextLength = 1_000_000,
-        maxOutputTokens = 64_000,
+        maxOutputTokens = 128_000,
     )
 
     /**

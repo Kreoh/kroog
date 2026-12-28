@@ -123,11 +123,13 @@ Keep repository documentation self-contained: do not name consuming projects or 
   For a new deployment of an existing semantic model, update its route compatibility instead of duplicating the profile.
   Keep deployment names separate from semantic IDs. When a provider uses a deployment name or versioned model ID, test the public client with that identifier and verify that the model’s limits and request restrictions still apply.
 - Verify token limits, reasoning efforts, temperature restrictions, MIME types, structured output and hosted execution
-  against provider evidence. Preserve the distinction between a context window and the catalogue's input limit.
+  against provider evidence. Record the exact provider URL and applicable route next to each changed numerical limit. Include the calculation where a value is derived. For policy defaults cite the maintained decision or upstream implementation and distinguish chosen values from provider limits.
   Do not invent limits or declare an API supported merely because another route supports the model.
 - If the catalogue cannot represent a supported model or a route-specific restriction, resolve that contract gap
   before declaring support complete. Record the unresolved gap as a release blocker.
-- Add catalogue lookup and profile regression tests, update its expected ID set and normalised fixture, and run
+- For a shared context window, reserve the full supported output once. The context window equals maximum input plus maximum output. Maximum output includes reasoning tokens and answer tokens together. Keep the provider's shared window in the client model and the remaining input allowance in the catalogue. Never subtract an output reservation twice. Verify the units, including decimal and binary token counts, on each route. If a separate output cap is unknown, explain the exception beside the value and do not invent a limit.
+- Keep automatic compaction thresholds independent of model capacity. Document the source of each default beside it, allow callers to override it and respect smaller deployment budgets.
+- Add behavioural tests for catalogue lookups, limits and supported routes, and run
   `:prompt:prompt-model:jvmTest` alongside the affected provider's module-specific JVM tests.
 - Before tagging, verify catalogue lookups and profiles through the staged JVM artefacts. Follow the model support
   gates in `TESTING.md` and `PUBLISHING.md`. Passing provider tests or live inference alone does not satisfy them.

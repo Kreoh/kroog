@@ -13,6 +13,51 @@ import kotlin.test.assertTrue
 
 class LatestModelCatalogueTest {
     @Test
+    fun testDefaultCompactionThresholdsResolveIndependentlyOfProviderCapacity() {
+        val expected = mapOf(
+            "gpt-6.3-astra" to 244_800,
+            "gpt-6.2-sol" to 450_000,
+            "gpt-6.1-terra" to 450_000,
+            "gpt-6-luna" to 244_800,
+            "gpt-5.6-terra" to 244_800,
+            "claude-opus-5-6" to 367_000,
+            "claude-opus-4-7" to 367_000,
+            "claude-sonnet-4-6" to 167_000,
+            "gemini-4-neon" to 256_018,
+            "gemini-4-hydrogen" to 256_018,
+            "deepseek-v4.1-flash" to 256_018,
+            "kimi-k3.1-pro" to 256_018,
+            "glm-5.3-flash" to 256_018,
+        )
+        expected.forEach { (model, threshold) ->
+            assertEquals(threshold, ModelCatalogue.compactionThresholdTokens(model), model)
+        }
+        assertEquals(256_018, ModelCatalogue.compactionThresholdTokens("deepseek-v4-flash-vision-exp"))
+        assertNull(ModelCatalogue.compactionThresholdTokens("text-embedding-3-large"))
+        assertNull(ModelCatalogue.compactionThresholdTokens("unknown-model"))
+        assertNull(ModelCatalogue.find("kimi-k3.1-pro", ProviderApi.OPENAI_RESPONSES))
+        assertNull(ModelCatalogue.find("glm-5.3-flash", ProviderApi.OPENAI_RESPONSES))
+    }
+
+    @Test
+    fun testClaudeSharedContextReservesTheServingRouteOutputBudget() {
+        val opus47 = assertNotNull(ModelCatalogue.find("claude-opus-4-7"))
+        val opus56 = assertNotNull(ModelCatalogue.find("claude-opus-5-6"))
+        val vertexSonnet = assertNotNull(ModelCatalogue.find("claude-sonnet-4-6", ProviderApi.VERTEX_ANTHROPIC_MESSAGES))
+        listOf(opus47, opus56, vertexSonnet).forEach { profile ->
+            assertEquals(872_000, profile.maxInputTokens)
+            assertEquals(128_000, profile.maxOutputTokens)
+            assertEquals(1_000_000, profile.maxInputTokens + profile.maxOutputTokens)
+        }
+        listOf(ProviderApi.BEDROCK_ANTHROPIC_MESSAGES, ProviderApi.BEDROCK_CONVERSE).forEach { api ->
+            val bedrockSonnet = assertNotNull(ModelCatalogue.find("claude-sonnet-4-6", api))
+            assertEquals(936_000, bedrockSonnet.maxInputTokens)
+            assertEquals(64_000, bedrockSonnet.maxOutputTokens)
+            assertEquals(1_000_000, bedrockSonnet.maxInputTokens + bedrockSonnet.maxOutputTokens)
+        }
+    }
+
+    @Test
     fun testLatestModelsResolveWithoutProviderClientRegistration() {
         val ids = setOf(
             "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol",
@@ -63,7 +108,7 @@ class LatestModelCatalogueTest {
         listOf("claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-5", "claude-fable-5-2").forEach { id ->
             val model = assertNotNull(ModelCatalogue.find(id))
             assertEquals(ModelPublisher.ANTHROPIC, model.publisher)
-            assertEquals(1_000_000, model.maxInputTokens)
+            assertEquals(if (id == "claude-opus-5-6") 872_000L else 1_000_000L, model.maxInputTokens)
             assertEquals(128_000, model.maxOutputTokens)
             assertEquals(setOf("low", "medium", "high", "xhigh", "max"), efforts(model))
             assertEquals(
@@ -96,14 +141,15 @@ class LatestModelCatalogueTest {
     @Test
     fun testDeepSeekAliasesResolveToFlashWithImagesWhileProStaysTextOnly() {
         val flash = assertNotNull(ModelCatalogue.find("deepseek-flash"))
-        listOf("deepseek-v4-flash", "deepseek-v4-flash-vision-exp").forEach { alias ->
+        listOf("deepseek-v4-flash", "deepseek-v4-flash-vision-exp", "deepseek-v4.1-flash").forEach { alias ->
             assertEquals(flash, ModelCatalogue.find(alias))
         }
         val pro = assertNotNull(ModelCatalogue.find("deepseek-v4-pro"))
         listOf(flash, pro).forEach { model ->
             assertEquals(ModelPublisher.DEEPSEEK, model.publisher)
-            assertEquals(1_000_000, model.maxInputTokens)
-            assertEquals(384_000, model.maxOutputTokens)
+            assertEquals(655_360, model.maxInputTokens)
+            assertEquals(393_216, model.maxOutputTokens)
+            assertEquals(1_048_576, model.maxInputTokens + model.maxOutputTokens)
             assertEquals(setOf("none", "low", "high", "max"), efforts(model))
             assertEquals(setOf("none"), model.temperature.allowedReasoningEfforts)
             assertEquals(setOf(ProviderApi.OPENAI_COMPATIBLE_CHAT_COMPLETIONS, ProviderApi.OPENAI_COMPATIBLE_RESPONSES), model.providerApis)

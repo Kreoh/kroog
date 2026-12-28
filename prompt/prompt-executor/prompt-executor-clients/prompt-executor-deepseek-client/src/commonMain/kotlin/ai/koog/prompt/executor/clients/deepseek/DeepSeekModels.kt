@@ -47,8 +47,10 @@ public object DeepSeekModels : LLModelDefinitions {
             LLMCapability.Thinking,
             LLMCapability.Vision.Image,
         ),
-        contextLength = 1_000_000,
-        maxOutputTokens = 384_000
+        // https://api-docs.deepseek.com/api/list-models/ (deepseek-flash).
+        // https://api-docs.deepseek.com/quick_start/pricing/ confirms this ID routes to the current Flash.
+        contextLength = 1_048_576,
+        maxOutputTokens = 393_216,
     )
 
     /**
@@ -71,8 +73,9 @@ public object DeepSeekModels : LLModelDefinitions {
             LLMCapability.MultipleChoices,
             LLMCapability.Thinking,
         ),
-        contextLength = 1_000_000,
-        maxOutputTokens = 384_000
+        // https://api-docs.deepseek.com/api/list-models/ (deepseek-v4-pro).
+        contextLength = 1_048_576,
+        maxOutputTokens = 393_216,
     )
 
     /**
@@ -82,27 +85,11 @@ public object DeepSeekModels : LLModelDefinitions {
      * @see <a href="https://api-docs.deepseek.com/api/create-chat-completion/">Chat Completion API</a>
      */
     @JvmField
-    public val DeepSeekV4FlashVisionExp: LLModel = LLModel(
-        provider = LLMProvider.DeepSeek,
-        id = "deepseek-v4-flash-vision-exp",
-        capabilities = listOf(
-            LLMCapability.Completion,
-            LLMCapability.Temperature,
-            LLMCapability.Tools,
-            LLMCapability.ToolChoice,
-            LLMCapability.Schema.JSON.Basic,
-            LLMCapability.Schema.JSON.Standard,
-            LLMCapability.MultipleChoices,
-            LLMCapability.Thinking,
-            LLMCapability.Vision.Image,
-        ),
-        contextLength = 1_000_000,
-        maxOutputTokens = 384_000
-    )
+    public val DeepSeekV4FlashVisionExp: LLModel = DeepSeekV4Flash.copy(id = "deepseek-v4-flash-vision-exp")
 
     /**
      * DeepSeek V4.1 Flash supports image input, tools, and thinking or non-thinking generation.
-     * Uses the current stable Flash ID with a one-million-token context window.
+     * Uses the current stable Flash ID and shares the legacy alias's token limits.
      *
      * @see <a href="https://api-docs.deepseek.com/guides/vision/">DeepSeek vision guide</a>
      */

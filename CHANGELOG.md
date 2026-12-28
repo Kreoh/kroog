@@ -1,3 +1,12 @@
+# Kroog 1.4.0-kroog.5
+
+Based on Koog 1.4.0. Stable modules use `1.4.0-kroog.5` and beta modules use `1.4.0-beta-kroog.5`.
+
+## Model limits and history compaction
+
+- `ModelCatalogue.compactionThresholdTokens(idOrAlias)` provides default input token thresholds for selected GPT, Claude, Gemini, DeepSeek, Kimi and GLM models. Applications can override these defaults and keep the result within the serving route's input budget. A threshold can also be available for a model whose provider configuration comes from the application.
+- The catalogue entries for Claude Opus 5.6, Claude Opus 4.7, Claude Sonnet 4.6 and DeepSeek V4 Flash and Pro reserve the full output allowance within their shared context windows. The output allowance includes generated reasoning and answer tokens. If an application already uses the catalogue's `maxInputTokens`, it can use that input budget directly.
+
 # Kroog 1.4.0-kroog.4
 
 Based on Koog 1.4.0. Stable modules use `1.4.0-kroog.4` and beta modules use `1.4.0-beta-kroog.4`.

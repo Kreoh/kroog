@@ -2209,6 +2209,7 @@ public final class ai/koog/prompt/models/ModelCatalogue {
 	public static final field sourceModelsSha256 Ljava/lang/String;
 	public static final field sourceRevision Ljava/lang/String;
 	public static final field sourceTypesSha256 Ljava/lang/String;
+	public final fun compactionThresholdTokens (Ljava/lang/String;)Ljava/lang/Integer;
 	public final fun find (Ljava/lang/String;)Lai/koog/prompt/models/ModelCatalogueEntry;
 	public final fun find (Ljava/lang/String;Lai/koog/prompt/provider/ProviderApi;)Lai/koog/prompt/models/ModelCatalogueEntry;
 	public final fun getEntries ()Ljava/util/List;
