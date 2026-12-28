@@ -376,11 +376,11 @@ public object BedrockModels : LLModelDefinitions {
     ).effectiveModel
 
     /**
-     * Claude 4.6 Sonnet laude Sonnet 4.6 suggests the best combination of speed and intelligence.
-     * It’s a full upgrade of the model’s skills across coding, computer use, long-context reasoning, agent planning, knowledge work, and design.
+     * Claude Sonnet 4.6 on Amazon Bedrock Runtime.
      */
     public val AnthropicClaude4_6Sonnet: LLModel = BedrockModel(
-        AnthropicModels.Sonnet_4_6,
+        // https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-4-6.html
+        AnthropicModels.Sonnet_4_6.copy(maxOutputTokens = 64_000),
         "anthropic.claude-sonnet-4-6",
     ).effectiveModel
 

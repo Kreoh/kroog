@@ -28,6 +28,13 @@ import kotlin.test.assertTrue
 class AnthropicModelsTest {
 
     @Test
+    fun testSonnet46ExposesAnthropicSharedContextAndOutputLimit() {
+        val model = AnthropicModels.Sonnet_4_6
+        assertEquals(1_000_000L, model.contextLength)
+        assertEquals(128_000L, model.maxOutputTokens)
+    }
+
+    @Test
     fun `Anthropic models should have Anthropic provider`() {
         val models = AnthropicModels.list()
 

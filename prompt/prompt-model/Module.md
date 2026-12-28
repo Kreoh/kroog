@@ -18,9 +18,7 @@ Verify input and output limits, reasoning, temperature restrictions, MIME types,
 execution against provider evidence. Resolve any profile or route restriction the contract cannot represent
 before declaring support complete.
 
-Update `ModelCatalogueTest` and its normalised fixture, then run `:prompt:prompt-model:jvmTest` and the affected
-provider JVM tests. Follow the mandatory model support gate in [TESTING.md](../../TESTING.md) and the staged consumer
-checks in [PUBLISHING.md](../../PUBLISHING.md) before release.
+Update the relevant catalogue regression tests, then run `:prompt:prompt-model:jvmTest` and the affected provider JVM tests. Follow the mandatory model support gate in [TESTING.md](../../TESTING.md) and the staged consumer checks in [PUBLISHING.md](../../PUBLISHING.md) before release.
 
 ### Selecting a model profile
 
@@ -38,8 +36,9 @@ Nova uses `ProviderApi.BEDROCK_EMBEDDINGS`; the current Kroog embedding API acce
 For text models, `outputTokenLimit` is null when the independent output ceiling is unknown.
 Gemma 4 uses this representation because AWS documents its shared context window without a separate output ceiling.
 Its legacy `maxOutputTokens` value is zero; consumers must not turn that sentinel into a zero-token generation budget.
-Embedding profiles have zero output tokens because they return vectors. Input ceilings and shared context windows
-still require room for generated output.
+Embedding profiles have zero output tokens because they return vectors. For a known shared context window, the maximum input budget plus maximum output budget equals the window. The maximum output budget includes reasoning and answer tokens. Cite the exact source next to each limit and record any arithmetic or route-specific reservation there.
+
+Use `ModelCatalogue.compactionThresholdTokens(semanticId)` for the recommended point to compact history. This threshold is independent of model capacity and may also exist for an externally configured model. Applications can override it and must respect the serving route's input budget. Cite the source or policy decision next to each default.
 
 ### Example of usage
 

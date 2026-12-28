@@ -76,6 +76,25 @@ class LatestModelCatalogueIntegrationTest {
         )
     }
 
+    @Test
+    fun testSharedContextRoutesReserveTheirFullOutputBudget() {
+        val routes = listOf(
+            Triple(AnthropicModels.Sonnet_4_6, "claude-sonnet-4-6", ProviderApi.VERTEX_ANTHROPIC_MESSAGES),
+            Triple(AnthropicModels.Opus_4_7, "claude-opus-4-7", ProviderApi.VERTEX_ANTHROPIC_MESSAGES),
+            Triple(AnthropicModels.Opus_5_6, "claude-opus-5-6", ProviderApi.VERTEX_ANTHROPIC_MESSAGES),
+            Triple(BedrockModels.AnthropicClaude4_6Sonnet, "claude-sonnet-4-6", ProviderApi.BEDROCK_CONVERSE),
+            Triple(BedrockModels.AnthropicClaude47Opus, "claude-opus-4-7", ProviderApi.BEDROCK_CONVERSE),
+            Triple(BedrockModels.AnthropicClaude56Opus, "claude-opus-5-6", ProviderApi.BEDROCK_CONVERSE),
+            Triple(DeepSeekModels.DeepSeekV4_1Flash, "deepseek-flash", ProviderApi.OPENAI_COMPATIBLE_CHAT_COMPLETIONS),
+        )
+        routes.forEach { (definition, id, api) ->
+            val route = assertNotNull(ModelCatalogue.find(id, api), "Missing profile for $id on $api")
+            val fullOutput = assertNotNull(definition.maxOutputTokens, "Missing output limit for $id on $api")
+            assertEquals(fullOutput, route.outputTokenLimit, "Output limit for $id on $api")
+            assertEquals(definition.contextLength, route.maxInputTokens + fullOutput, "Shared context for $id on $api")
+        }
+    }
+
     private fun assertProfile(definition: LLModel, semanticId: String, api: ProviderApi) {
         val profile = assertNotNull(ModelCatalogue.find(semanticId, api), "Missing profile for ${definition.id} on $api")
         assertTrue(profile.maxInputTokens <= assertNotNull(definition.contextLength), "Input exceeds context for ${definition.id}")

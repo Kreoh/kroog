@@ -74,7 +74,8 @@ public sealed interface ModelProviderApiCompatibility {
  * One authoritative semantic model entry.
  *
  * Provider deployment names, credentials, presentation labels and descriptions do not belong here.
- * [maxInputTokens] is the provider's input ceiling; shared context windows still include generated output.
+ * For a shared context window with a verified maximum output, [maxInputTokens] is the input budget
+ * after reserving the full [maxOutputTokens]. The output budget includes reasoning and answer tokens.
  * [maxOutputTokens] is zero for embeddings and for text models without a verified independent output ceiling.
  * Use [outputTokenLimit] when applying a generation limit; unknown text limits must not become a zero-token budget.
  */
@@ -239,6 +240,8 @@ public object ModelCatalogue {
             input = 922_000,
             providerApis = openAiAzureCodex,
         ),
+        // https://developers.openai.com/api/docs/models/gpt-5.6-terra
+        // The shared 1,050,000-token context reserves 128,000 tokens for generated output.
         openAiReasoning(
             id = "gpt-5.6-terra",
             efforts = frontierReasoning,
@@ -349,8 +352,10 @@ public object ModelCatalogue {
         ),
         claude(
             id = "claude-4.6-sonnet",
-            input = 936_000,
-            output = 64_000,
+            // https://platform.claude.com/docs/en/models/overview (1M shared context, 128K output).
+            input = 872_000,
+            output = 128_000,
+            aliases = setOf("claude-sonnet-4-6"),
             reasoning = categorical(
                 mapOf("off" to 0.0, "low" to 0.25, "medium" to 0.5, "high" to 0.75)
             ),
@@ -363,8 +368,10 @@ public object ModelCatalogue {
         ),
         claude(
             id = "claude-4.7-opus",
-            input = 1_000_000,
+            // https://platform.claude.com/docs/en/models/overview (1M shared context, 128K output).
+            input = 872_000,
             output = 128_000,
+            aliases = setOf("claude-opus-4-7"),
             reasoning = categorical(adaptiveReasoning),
             omitTemperature = true,
         ),
@@ -417,7 +424,7 @@ public object ModelCatalogue {
         // https://platform.claude.com/docs/en/models/opus-5-6/overview
         claude(
             id = "claude-opus-5-6",
-            input = 1_000_000,
+            input = 872_000,
             output = 128_000,
             reasoning = categorical(frontierReasoning - "none"),
             omitTemperature = true,
@@ -435,7 +442,7 @@ public object ModelCatalogue {
         // https://api-docs.deepseek.com/guides/thinking_mode/
         deepSeekV4(
             id = "deepseek-flash",
-            aliases = setOf("deepseek-v4-flash", "deepseek-v4-flash-vision-exp"),
+            aliases = setOf("deepseek-v4-flash", "deepseek-v4-flash-vision-exp", "deepseek-v4.1-flash"),
             mimeTypes = openAiVisualMimeTypes,
         ),
         deepSeekV4(id = "deepseek-v4-pro"),
@@ -539,7 +546,8 @@ public object ModelCatalogue {
             mimeTypes = googleMultimodalMimeTypes + googleOfficeMimeTypes,
             unsupportedApis = mapOf(ProviderApi.GEMINI_GENERATE_CONTENT to ModelProviderApiUnsupportedReason.MODEL_SUPPORT_NOT_ESTABLISHED),
         ),
-        // https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-hydrogen
+        // https://docs.cloud.google.com/gemini/platform/models/guides/gemini-4-hydrogen
+        // Reserve the 65,536-token foreground output from the shared 1,048,576-token context.
         gemini(
             id = "gemini-4-hydrogen",
             input = 983_040,
@@ -549,7 +557,7 @@ public object ModelCatalogue {
             mimeTypes = googleMultimodalMimeTypes + googleOfficeMimeTypes,
             unsupportedApis = mapOf(ProviderApi.GEMINI_GENERATE_CONTENT to ModelProviderApiUnsupportedReason.MODEL_SUPPORT_NOT_ESTABLISHED),
         ),
-        // https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-neon
+        // https://docs.cloud.google.com/gemini/platform/models/guides/gemini-4-neon
         // Reserve the 65,536-token foreground output from the shared 1,048,576-token context.
         gemini(
             id = "gemini-4-neon",
@@ -613,6 +621,16 @@ public object ModelCatalogue {
     public fun find(idOrAlias: String): ModelCatalogueEntry? = byIdentifier[idOrAlias]
 
     /**
+     * Default input token count at which applications should compact conversation history.
+     *
+     * Accepts canonical model IDs and explicit aliases. A default can also exist for an externally configured
+     * model without a Kroog provider profile. Null means no default is recorded. Applications may override
+     * the threshold and should cap it at the serving route's input budget.
+     */
+    public fun compactionThresholdTokens(idOrAlias: String): Int? =
+        defaultCompactionThresholds[find(idOrAlias)?.id ?: idOrAlias]
+
+    /**
      * Resolve a semantic profile for a supported provider API, including route-specific restrictions.
      *
      * Returns null for unknown models and unsupported or undeclared routes. The one-argument lookup retains
@@ -623,6 +641,11 @@ public object ModelCatalogue {
         if (model.compatibility(api) !is ModelProviderApiCompatibility.Supported) return null
         return when {
             api == ProviderApi.ANTHROPIC_MESSAGES -> model.copy(hostedExecution = false)
+
+            model.id == "claude-4.6-sonnet" &&
+                (api == ProviderApi.BEDROCK_CONVERSE || api == ProviderApi.BEDROCK_ANTHROPIC_MESSAGES) ->
+                // https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-4-6.html
+                model.copy(maxInputTokens = 936_000, maxOutputTokens = 64_000)
 
             api == ProviderApi.CODEX_RESPONSES && model.id in codexContextWindows -> model.copy(
                 reasoning = (model.reasoning as ReasoningSupport.Supported).let {
@@ -895,6 +918,30 @@ private val codexContextWindows: Map<String, Long> = mapOf(
     "gpt-5.6-luna" to 272_000L,
 )
 
+private val defaultCompactionThresholds: Map<String, Int> = mapOf(
+    // Codex uses 90% of the default window from model discovery (see codexContextWindows).
+    // https://github.com/openai/codex/blob/main/codex-rs/protocol/src/openai_models.rs#L592-L604
+    "gpt-6.3-astra" to 244_800, // 90% of 272,000.
+    "gpt-6.2-sol" to 450_000, // 90% of 500,000.
+    "gpt-6.1-terra" to 450_000, // 90% of 500,000.
+    "gpt-6-luna" to 244_800, // 90% of 272,000.
+    "gpt-5.6-terra" to 244_800, // 90% of 272,000.
+    // https://code.claude.com/docs/en/model-config#default-auto-compact-thresholds
+    "claude-opus-5-6" to 367_000, // Claude Code's documented trigger with a 400K auto-compact window.
+    "claude-4.7-opus" to 367_000, // Claude Code's documented trigger with a 400K auto-compact window.
+    // Historical 200K Claude Code policy, observed in https://github.com/anthropics/claude-code/issues/18944.
+    "claude-4.6-sonnet" to 167_000,
+    // Kroog's 256K policy uses 90% of 284,464 tokens, rounded up to preserve the existing trigger.
+    // Google reports a roughly 250K to 256K default for Antigravity Desktop 2.29.0 and CLI 1.5.1.
+    // https://discuss.ai.google.dev/t/1m-advertised-context-vs-a-256k-compaction-clamp-in-the-shipped-binaries-plus-quota-and-agy-p-policy-questions-desktop-2-29-0-cli-1-5-1/198430
+    "gemini-4-neon" to 256_018,
+    "gemini-4-hydrogen" to 256_018,
+    // Kroog adopts the same 256K policy for open-weight models to compact sooner in long conversations.
+    "deepseek-flash" to 256_018,
+    "kimi-k3.1-pro" to 256_018,
+    "glm-5.3-flash" to 256_018,
+)
+
 private val textModelApis: Set<ProviderApi> = setOf(
     ProviderApi.ANTHROPIC_MESSAGES,
     ProviderApi.GEMINI_GENERATE_CONTENT,
@@ -1122,8 +1169,10 @@ private fun claude(
     reasoning: ReasoningSupport.Supported,
     omitTemperature: Boolean = false,
     apis: Set<ProviderApi> = claudeApis,
+    aliases: Set<String> = emptySet(),
 ): ModelCatalogueEntry = ModelCatalogueEntry(
     id = id,
+    aliases = aliases,
     publisher = ModelPublisher.ANTHROPIC,
     kind = ModelKind.TEXT,
     providerApis = apis,
@@ -1181,8 +1230,9 @@ private fun deepSeekV4(
     kind = ModelKind.TEXT,
     providerApis = compatibleApis,
     reasoning = categorical(mapOf("none" to 0.0, "low" to 0.25, "high" to 0.5, "max" to 1.0)),
-    maxInputTokens = 1_000_000,
-    maxOutputTokens = 384_000,
+    // https://api-docs.deepseek.com/api/list-models/ (1,048,576 shared, 393,216 output).
+    maxInputTokens = 655_360,
+    maxOutputTokens = 393_216,
     temperature = TemperatureSupport(0.0, 2.0, allowedReasoningEfforts = setOf("none")),
     supportedMimeTypes = mimeTypes,
     structuredOutput = true,

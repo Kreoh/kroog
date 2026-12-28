@@ -19,6 +19,8 @@ It is Kreoh's fork of [Koog](https://github.com/JetBrains/koog), based on Koog 1
 
 Kroog also provides prompt cache policies, separate cache-read and cache-write token counts, batch embeddings and reusable skills with immutable reference files. See the [skills guide](skills/README.md) for loading skills and configuring trusted filesystem sources.
 
+Kroog `1.4.0-kroog.5` adds default conversation compaction thresholds to the model catalogue and corrects the split between input and output tokens for Claude Opus 5.6, Claude Opus 4.7, Claude Sonnet 4.6 and DeepSeek V4 Flash and Pro. Applications can override a threshold for their deployment. See the [release notes](CHANGELOG.md#kroog-140-kroog5).
+
 Kroog `1.4.0-kroog.4` signs people in to ChatGPT with a code, renews their logins and reads their plan usage, so applications on the JVM no longer need the Codex CLI. Live voice transcripts say when each fragment was spoken, and an application can instruct the voice during a call. See the [Codex guide](docs/codex-and-argon.md#sign-in-without-the-codex-cli), the [live voice guide](prompt/prompt-executor/prompt-executor-clients/prompt-executor-openai-client/Module.md#live-voice-conversations) and the [`1.4.0-kroog.4` release notes](CHANGELOG.md#kroog-140-kroog4).
 
 Kroog `1.4.0-kroog.3` accepts recordings with GPT-6.3 Astra and sets up live voice conversations through GPT-Live, with an OpenAI API key or a Codex login. Agents can also search and read the original messages that a history summary replaced. See the guides to [recordings and live voice](prompt/prompt-executor/prompt-executor-clients/prompt-executor-openai-client/Module.md#recordings) and [history compression](docs/docs/history-compression.md), and the [`1.4.0-kroog.3` release notes](CHANGELOG.md#kroog-140-kroog3).
@@ -138,9 +140,11 @@ Kroog supports OpenAI, Anthropic, Google, Amazon Bedrock, Azure OpenAI, DeepSeek
 | DeepSeek | DeepSeek client and compatible APIs |
 | Other hosted and local models | OpenRouter, Ollama and provider-specific clients |
 
-The model table applies to `1.4.0-kroog.4`. GPT-6.3 Astra and Gemini 4 Neon were checked against the provider definitions and catalogue on 18 December 2026. Audio input and Codex support for GPT-6.3 Astra were added and checked on 23 December 2026. The other entries reflect the review of 25 November 2026. Claude Opus 5.6 was checked on 22 December 2026. See the [Koog 1.4.0 alignment audit](docs/upstream/koog-1.4.0-alignment.md).
+The model table applies to `1.4.0-kroog.5`. GPT-6.3 Astra and Gemini 4 Neon were checked against the provider definitions and catalogue on 18 December 2026. Audio input and Codex support for GPT-6.3 Astra were added and checked on 23 December 2026. The other entries reflect the review of 25 November 2026. Claude Opus 5.6 was checked on 22 December 2026. See the [Koog 1.4.0 alignment audit](docs/upstream/koog-1.4.0-alignment.md).
 
 Use `ModelCatalogue.find(id, api)` to look up token limits, reasoning settings, sampling restrictions, supported MIME types, structured output and hosted execution for a specific model and API. Check shell support with `ModelCatalogue.supportsHostedShell(id, api)`. See the [model catalogue](prompt/prompt-model/src/commonMain/kotlin/ai/koog/prompt/models/ModelCatalogue.kt) for the complete list.
+
+Use `ModelCatalogue.compactionThresholdTokens(idOrAlias)` for the default input token count at which to compact history. If the catalogue has a default, the application can use it or supply another threshold within the serving route's input budget.
 
 Use `ProviderApi.ANTHROPIC_MESSAGES` for direct Opus 5.6 and Fable 5.2 requests. For Carbon, Hydrogen and Neon, use `VERTEX_GEMINI_GENERATE_CONTENT`. Direct Gemini GenerateContent support for these models is pending verification. Call `forStreaming()` on the route profile for streaming token budgets and schema support.
 

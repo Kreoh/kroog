@@ -314,6 +314,8 @@ public object GoogleModels : LLModelDefinitions {
     /**
      * Gemini 4 Hydrogen supports 65,536 output tokens per unary or streaming request.
      * Input and output share a 1,048,576-token context window.
+     *
+     * @see <a href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-4-hydrogen">Model page</a>
      */
     @JvmField
     public val Gemini4Hydrogen: LLModel = LLModel(
@@ -329,7 +331,7 @@ public object GoogleModels : LLModelDefinitions {
      * Input and output share a 1,048,576-token context window. Supports low, medium, high (default)
      * and xhigh thinking, with fixed sampling and implicit caching only.
      *
-     * @see <a href="https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-neon">
+     * @see <a href="https://docs.cloud.google.com/gemini/platform/models/guides/gemini-4-neon">
      */
     @JvmField
     public val Gemini4Neon: LLModel = LLModel(

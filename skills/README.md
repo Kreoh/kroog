@@ -12,10 +12,7 @@ dependencies {
 }
 ```
 
-The current source prepares `1.4.0-beta-kroog.4`, with local snapshots at
-`1.4.0-beta-kroog.4-SNAPSHOT`. Those versions are unpublished. Follow
-[PUBLISHING.md](../PUBLISHING.md) for POM-based JVM resolution and the separate
-release workflow.
+The current source prepares `1.4.0-beta-kroog.5`, with local snapshots at `1.4.0-beta-kroog.5-SNAPSHOT`. Those versions are unpublished. Follow [PUBLISHING.md](../PUBLISHING.md) for POM-based JVM resolution and the separate release workflow.
 
 ## Skill documents
 

@@ -13,6 +13,14 @@ import kotlin.test.assertTrue
 
 class BedrockModelsTest {
     @Test
+    fun testSonnet46UsesBedrockOutputLimit() {
+        val model = BedrockModels.AnthropicClaude4_6Sonnet
+        assertEquals(1_000_000L, model.contextLength)
+        assertEquals(64_000L, model.maxOutputTokens)
+        assertSame(model, BedrockModels.models.single { it.id == model.id })
+    }
+
+    @Test
     fun testLatestModelsHaveRegisteredProviderProfiles() {
         val models = listOf(
             BedrockModels.AnthropicClaude55Opus,

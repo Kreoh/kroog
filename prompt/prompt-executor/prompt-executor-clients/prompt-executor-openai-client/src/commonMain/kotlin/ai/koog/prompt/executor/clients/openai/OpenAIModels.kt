@@ -1033,7 +1033,12 @@ public object OpenAIModels : LLModelDefinitions {
         @JvmField
         public val GPT6_2Astra: LLModel = GPT6Astra.copy(id = "gpt-6.2-astra")
 
-        /** GPT-6.2 Sol uses Responses for tools and supports low through max reasoning. */
+        /**
+         * GPT-6.2 Sol uses Responses for tools and supports low through max reasoning.
+         * The shared 1,050,000-token context reserves up to 128,000 tokens for generated output.
+         *
+         * @see <a href="https://developers.openai.com/api/docs/models/gpt-6.2-sol">Model page</a>
+         */
         @JvmField
         public val GPT6_2Sol: LLModel = GPT6Astra.copy(id = "gpt-6.2-sol")
 
@@ -1089,6 +1094,8 @@ public object OpenAIModels : LLModelDefinitions {
          * 1,050,000 context window
          * 128,000 max output tokens
          * Reasoning token support
+         *
+         * @see <a href="https://developers.openai.com/api/docs/models/gpt-5.6-terra">Model page</a>
          */
         @JvmField
         public val GPT5_6Terra: LLModel = LLModel(
